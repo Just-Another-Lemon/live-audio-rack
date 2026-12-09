@@ -38,7 +38,8 @@ body.mouse .knob:focus-visible{outline:none}
 .sel{-webkit-appearance:none;appearance:none;min-width:0;height:28px;padding:0 22px 0 8px;border-radius:3px;border:1px solid #4a443c;background:#121110 url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="10" height="6"><path d="M0 0h10L5 6z" fill="%23a59a85"/></svg>') no-repeat right 8px center;color:#e9dfc8;font:500 11px/1 var(--mono);cursor:pointer;text-overflow:ellipsis}
 .sel:focus-visible{outline:2px solid #f0b75a}
 .mcol{display:flex;flex-direction:column;gap:16px}
-.mrow{display:grid;grid-template-columns:30px minmax(0,1fr) 72px;gap:6px;align-items:center;width:220px}
+.groove{width:6px;align-self:stretch;margin:-10px 0;border-radius:3px;background:#0d0c0b;box-shadow:inset 2px 0 3px rgba(0,0,0,.9),inset -1px 0 0 rgba(255,255,255,.07),1px 0 0 rgba(255,255,255,.05)}
+.mrow{display:grid;grid-template-columns:minmax(0,1fr) 72px;gap:6px;align-items:center;width:220px}
 .btn{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 14px;border-radius:4px;border:1px solid #4a443c;background:#121110;color:#e9dfc8;cursor:pointer;text-align:left}
 #rec{width:76px;height:76px;border-radius:50%;border:4px solid #0d0c0b;cursor:pointer;background:radial-gradient(circle at 40% 35%,#8a3a33,#4a1511 70%);box-shadow:inset 0 2px 3px rgba(255,255,255,.15)}
 #rec.on{background:radial-gradient(circle at 40% 35%,#ff8a7a,#e2261b 55%,#7a0d07);box-shadow:0 0 24px rgba(255,60,40,.7),inset 0 2px 3px rgba(255,255,255,.35)}
@@ -61,16 +62,15 @@ body.mouse .knob:focus-visible{outline:none}
 <div class="mcol">
 <div id="vuIn"></div>
 <div class="mrow">
-<label class="lbl" for="inDev" style="color:#a59a85">IN</label>
-<select id="inDev" class="sel"></select>
+<select id="inDev" class="sel" aria-label="Input device"></select>
 <select id="inCh" class="sel" aria-label="Input channel"></select>
 </div>
 </div>
+<div class="groove" aria-hidden="true"></div>
 <div class="mcol">
 <div id="vuOut"></div>
 <div class="mrow">
-<span class="lbl" style="color:#a59a85">OUT</span>
-<div class="val" id="outDev" style="grid-column:span 2;height:28px;padding:0 8px;border-radius:3px;border:1px solid #2f2b26;background:#161412;color:#cfc4ab;display:flex;align-items:center;gap:6px"></div>
+<div class="val" id="outDev" aria-label="Output device (locked)" style="grid-column:span 2;height:28px;padding:0 8px;border-radius:3px;border:1px solid #2f2b26;background:#161412;color:#cfc4ab;display:flex;align-items:center;gap:6px"></div>
 </div>
 </div>
 <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:12px;align-self:center">
