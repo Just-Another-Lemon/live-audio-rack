@@ -25,6 +25,7 @@ APP="dist/Live Audio Rack.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 for b in $BINS; do cp "$BIN_DIR/$b" "$APP/Contents/MacOS/$b"; done
+cp packaging/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 VERSION=$(grep '^version' Cargo.toml | head -1 | cut -d'"' -f2)
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -35,6 +36,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleDisplayName</key><string>Live Audio Rack</string>
   <key>CFBundleIdentifier</key><string>fi.liveaudiorack.app</string>
   <key>CFBundleExecutable</key><string>live-audio-menubar</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
