@@ -336,6 +336,9 @@ function drawChannels(name, ch){
   const d=inputs.find(x=>x.name===name), n=d?d.channels:1;
   inCh.innerHTML=''; for(let i=1;i<=n;i++){ const o=document.createElement('option'); o.value=i; o.textContent='CH '+i; inCh.appendChild(o); }
   inCh.value=Math.min(ch||1,n);
+  // A one-channel device (e.g. a built-in mic) has nothing to choose: hide the selector
+  // and let the device list use the whole row.
+  inCh.hidden=n<=1; inDev.style.gridColumn=n<=1?'span 2':'';
 }
 inDev.addEventListener('change',()=>{ drawChannels(inDev.value,1); send({t:'set_input',name:inDev.value,channel:+inCh.value}); });
 inCh.addEventListener('change',()=>send({t:'set_input',name:inDev.value,channel:+inCh.value}));
