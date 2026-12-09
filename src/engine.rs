@@ -6,11 +6,11 @@
 
 use crate::config::Config;
 use crate::drift::DriftReader;
-use crate::dsp::{Chain, lin_to_db};
+use crate::dsp::{Chain, ProcessingSettings, lin_to_db};
 use anyhow::{Context, Result, anyhow, bail};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, Device, Stream, StreamConfig};
-use ringbuf::HeapRb;
+use ringbuf::{HeapProd, HeapRb};
 use ringbuf::traits::{Consumer, Producer, Split};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -317,6 +317,7 @@ pub struct Engine {
     shared: Arc<Shared>,
     rec_tx: mpsc::Sender<RecCmd>,
     rec_thread: Option<JoinHandle<()>>,
+    settings_tx: HeapProd<ProcessingSettings>,
     recording_dir: PathBuf,
     current: Option<(RecordingPaths, Instant)>,
     pub info: EngineInfo,
@@ -369,9 +370,18 @@ impl Engine {
         let target_fill = (dev.latency_ms * in_rate as f32 / 1000.0) as usize + 2 * bf as usize;
 
         let mut chain = Chain::new(&cfg.processing, in_rate as f32);
+        // Live settings changes from the UI. The callback takes the newest one.
+        let (settings_tx, mut settings_rx) = HeapRb::<ProcessingSettings>::new(64).split();
         let has_output = out_dev.is_some();
         let sh = shared.clone();
         let input_cb = move |data: &[f32], _: &cpal::InputCallbackInfo| {
+            let mut latest = None;
+            while let Some(s) = settings_rx.try_pop() {
+                latest = Some(s);
+            }
+            if let Some(s) = latest {
+                chain.update(&s);
+            }
             let mut pin = 0.0f32;
             let mut pout = 0.0f32;
             let rec = sh.recording.load(Ordering::Acquire);
@@ -476,6 +486,7 @@ impl Engine {
             shared,
             rec_tx,
             rec_thread: Some(rec_thread),
+            settings_tx,
             recording_dir: cfg.recording.directory_path(),
             current: None,
             info,
@@ -513,6 +524,16 @@ impl Engine {
         let (tx, rx) = mpsc::channel();
         self.rec_tx.send(RecCmd::Stop(tx)).map_err(|_| anyhow!("recorder thread stopped"))?;
         Ok(rx.recv_timeout(Duration::from_secs(10)).map_err(|_| anyhow!("recorder did not answer"))?)
+    }
+
+    /// Send new processing settings to the running chain. Returns false if the
+    /// queue is full (the audio callback has not run for a while).
+    pub fn update_processing(&mut self, s: &ProcessingSettings) -> bool {
+        self.settings_tx.try_push(s.clone()).is_ok()
+    }
+
+    pub fn is_bypassed(&self) -> bool {
+        self.shared.bypass.load(Ordering::Relaxed)
     }
 
     pub fn set_bypass(&self, on: bool) {

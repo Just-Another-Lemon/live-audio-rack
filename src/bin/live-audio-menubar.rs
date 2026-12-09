@@ -1,15 +1,22 @@
-//! Menu bar app: keeps the live chain running and gives a one-click record button.
+//! Menu bar app: keeps the live chain running, gives a one-click record button and
+//! opens the rack window, where every processing setting is a knob.
 
 use live_audio::config::Config;
-use live_audio::engine::Engine;
+use live_audio::dsp::ProcessingSettings;
+use live_audio::engine::{Engine, Meters};
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
-use tao::event::{Event, StartCause};
-use tao::event_loop::{ControlFlow, EventLoopBuilder};
-use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
+use tao::dpi::{LogicalPosition, LogicalSize};
+use tao::event::{Event, StartCause, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
+use tao::window::{Window, WindowBuilder};
+use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS, EventLoopWindowTargetExtMacOS};
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
+use wry::{WebView, WebViewBuilder};
+
+const RACK_HTML: &str = include_str!("../../ui/rack.html");
 
 /// Append a line to ~/Library/Logs/LiveAudio.log.
 fn log(msg: impl AsRef<str>) {
@@ -22,6 +29,28 @@ fn log(msg: impl AsRef<str>) {
 
 enum UserEvent {
     Menu(MenuEvent),
+    /// A JSON message from the rack window.
+    Ipc(String),
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "t", rename_all = "lowercase")]
+enum UiMsg {
+    Ready,
+    Set { settings: ProcessingSettings },
+    Rec,
+    Bypass { on: bool },
+    Folder,
+}
+
+struct Ui {
+    window: Window,
+    webview: WebView,
+    ready: bool,
+}
+
+fn html_escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
 /// Draw a simple microphone glyph as a template image (alpha only; macOS tints it).
@@ -70,6 +99,12 @@ fn mic_icon(size: u32) -> Icon {
 
 struct App {
     cfg_path: PathBuf,
+    cfg: Config,
+    /// Settings changed in the window but not yet written to disk.
+    save_due: Option<Instant>,
+    proxy: EventLoopProxy<UserEvent>,
+    ui: Option<Ui>,
+    open_rack: MenuItem,
     engine: Option<Engine>,
     error: Option<String>,
     tray: Option<TrayIcon>,
@@ -87,20 +122,25 @@ struct App {
 }
 
 impl App {
-    fn new() -> Self {
+    fn new(proxy: EventLoopProxy<UserEvent>) -> Self {
         Self {
             cfg_path: Config::default_path(),
+            cfg: Config::default(),
+            save_due: None,
+            proxy,
+            ui: None,
+            open_rack: MenuItem::new("Open Rack…", true, None),
             engine: None,
             error: None,
             tray: None,
-            status: MenuItem::new("Käynnistetään…", false, None),
+            status: MenuItem::new("Starting…", false, None),
             level: MenuItem::new("", false, None),
-            record: MenuItem::new("Aloita nauhoitus", false, None),
-            processing: CheckMenuItem::new("Käsittely päällä (Meet-ääni)", true, true, None),
-            open_dir: MenuItem::new("Avaa tallennuskansio", true, None),
-            edit_cfg: MenuItem::new("Muokkaa asetuksia…", true, None),
-            restart: MenuItem::new("Lataa asetukset uudelleen", true, None),
-            quit: MenuItem::new("Lopeta Live Audio", true, None),
+            record: MenuItem::new("Start Recording", false, None),
+            processing: CheckMenuItem::new("Processing On (Meet audio)", true, true, None),
+            open_dir: MenuItem::new("Open Recordings Folder", true, None),
+            edit_cfg: MenuItem::new("Edit Settings File…", true, None),
+            restart: MenuItem::new("Reload Settings", true, None),
+            quit: MenuItem::new("Quit Live Audio", true, None),
             last_saved: None,
             peak_hold: (-90.0, -90.0, 0.0),
             last_meter: Instant::now(),
@@ -113,6 +153,7 @@ impl App {
             &self.status,
             &self.level,
             &PredefinedMenuItem::separator(),
+            &self.open_rack,
             &self.record,
             &self.processing,
             &PredefinedMenuItem::separator(),
@@ -137,13 +178,17 @@ impl App {
         if let Some(mut e) = self.engine.take() {
             let _ = e.stop_recording();
         }
-        let result = Config::load_or_default(&self.cfg_path).and_then(|cfg| Engine::start(&cfg));
+        self.flush_save();
+        let result = Config::load_or_default(&self.cfg_path).and_then(|cfg| {
+            self.cfg = cfg;
+            Engine::start(&self.cfg)
+        });
         match result {
             Ok(e) => {
                 let i = &e.info;
                 let route = match &i.output_name {
-                    Some(o) => format!("{} (kan. {}) → {}", i.input_name, i.input_channel, o),
-                    None => format!("{} (kan. {}) → vain tallennus", i.input_name, i.input_channel),
+                    Some(o) => format!("{} (ch. {}) → {}", i.input_name, i.input_channel, o),
+                    None => format!("{} (ch. {}) → recording only", i.input_name, i.input_channel),
                 };
                 log(format!("engine started: {route}, latency {:.1} ms", i.est_latency_ms));
                 self.status.set_text(route);
@@ -153,11 +198,162 @@ impl App {
             }
             Err(err) => {
                 log(format!("engine failed: {err:#}"));
-                self.status.set_text(format!("Virhe: {err:#}"));
+                self.status.set_text(format!("Error: {err:#}"));
                 self.error = Some(format!("{err:#}"));
             }
         }
         self.refresh();
+        self.send_init();
+    }
+
+    // ----- rack window -----
+
+    fn open_window(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
+        // A Dock icon and Cmd+Tab entry while the window is open.
+        target.set_activation_policy_at_runtime(ActivationPolicy::Regular);
+        if let Some(ui) = &self.ui {
+            ui.window.set_visible(true);
+            ui.window.set_focus();
+            return;
+        }
+        // Centre on the main display (the one with the menu bar).
+        let (w, h): (f64, f64) = (1100.0, 900.0);
+        let mut builder = WindowBuilder::new().with_title("Live Audio").with_inner_size(LogicalSize::new(w, h));
+        if let Some(m) = target.primary_monitor() {
+            let sz = m.size().to_logical::<f64>(m.scale_factor());
+            let pos = m.position().to_logical::<f64>(m.scale_factor());
+            let h = h.min(sz.height - 80.0);
+            builder = builder
+                .with_inner_size(LogicalSize::new(w.min(sz.width - 40.0), h))
+                .with_position(LogicalPosition::new(pos.x + (sz.width - w).max(0.0) / 2.0, pos.y + 40.0));
+        }
+        let window = match builder
+            .with_min_inner_size(LogicalSize::new(640.0, 400.0))
+            .build(target)
+        {
+            Ok(w) => w,
+            Err(err) => {
+                log(format!("window failed: {err}"));
+                return;
+            }
+        };
+        let proxy = self.proxy.clone();
+        let webview = WebViewBuilder::new()
+            .with_html(RACK_HTML)
+            .with_background_color((23, 20, 15, 255))
+            .with_accept_first_mouse(true)
+            .with_ipc_handler(move |req| {
+                let _ = proxy.send_event(UserEvent::Ipc(req.body().clone()));
+            })
+            .build(&window);
+        match webview {
+            Ok(webview) => {
+                window.set_focus();
+                self.ui = Some(Ui { window, webview, ready: false });
+                log("rack window opened");
+            }
+            Err(err) => log(format!("webview failed: {err}")),
+        }
+    }
+
+    fn eval(&self, js: &str) {
+        if let Some(ui) = &self.ui {
+            if ui.ready {
+                let _ = ui.webview.evaluate_script(js);
+            }
+        }
+    }
+
+    fn send_init(&self) {
+        let (route, bypass) = match &self.engine {
+            Some(e) => {
+                let i = &e.info;
+                let out = i.output_name.as_deref().map_or("recording only".to_string(), html_escape);
+                (
+                    format!(
+                        "{} · channel {}<br>→ {}<br>Latency {:.0} ms · {} kHz",
+                        html_escape(&i.input_name),
+                        i.input_channel,
+                        out,
+                        i.est_latency_ms,
+                        i.input_rate / 1000
+                    ),
+                    e.is_bypassed(),
+                )
+            }
+            None => ("Not running".to_string(), false),
+        };
+        let msg = serde_json::json!({
+            "settings": self.cfg.processing,
+            "bypass": bypass,
+            "route": route,
+            "error": self.error,
+        });
+        self.eval(&format!("LA.init({msg})"));
+    }
+
+    fn send_meters(&self, m: &Meters, rec: Option<f64>) {
+        let msg = serde_json::json!({
+            "in": m.in_peak_db.max(-90.0),
+            "out": m.out_peak_db.max(-90.0),
+            "grP": m.gr_peak_db,
+            "grW": m.gr_warm_db,
+            "grL": m.gr_limiter_db,
+            "rec": rec,
+            "saved": self.last_saved.as_deref().map(|s| s.replace("Saved ", "")),
+        });
+        self.eval(&format!("LA.meters({msg})"));
+    }
+
+    fn handle_ipc(&mut self, body: &str) {
+        let msg: UiMsg = match serde_json::from_str(body) {
+            Ok(m) => m,
+            Err(err) => {
+                log(format!("bad ui message: {err}"));
+                return;
+            }
+        };
+        match msg {
+            UiMsg::Ready => {
+                if let Some(ui) = &mut self.ui {
+                    ui.ready = true;
+                }
+                log("rack ui ready");
+                self.send_init();
+            }
+            UiMsg::Set { settings } => {
+                if let Some(e) = &mut self.engine {
+                    if !e.update_processing(&settings) {
+                        log("settings queue full");
+                    }
+                }
+                self.cfg.processing = settings;
+                self.save_due = Some(Instant::now() + Duration::from_millis(800));
+            }
+            UiMsg::Rec => self.toggle_record(),
+            UiMsg::Bypass { on } => {
+                self.processing.set_checked(!on);
+                if let Some(e) = &self.engine {
+                    e.set_bypass(on);
+                }
+            }
+            UiMsg::Folder => self.open_folder(),
+        }
+    }
+
+    fn flush_save(&mut self) {
+        if self.save_due.take().is_some() {
+            match self.cfg.save(&self.cfg_path) {
+                Ok(()) => log("settings saved"),
+                Err(err) => log(format!("settings save failed: {err:#}")),
+            }
+        }
+    }
+
+    fn open_folder(&self) {
+        let dir = self.cfg.recording.directory_path();
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = Command::new("open").arg(&dir).spawn();
     }
 
     fn toggle_record(&mut self) {
@@ -170,7 +366,7 @@ impl App {
                 Ok(Some((p, secs))) => {
                     log(format!("recording saved: {:.1} s, {} + {}", secs, p.raw.display(), p.processed.display()));
                     self.last_saved = Some(format!(
-                        "Tallennettu {:.0} s: {}",
+                        "Saved {:.0} s: {}",
                         secs,
                         p.raw.file_name().unwrap_or_default().to_string_lossy().replace("_raw.wav", "")
                     ));
@@ -178,7 +374,7 @@ impl App {
                 Ok(None) => {}
                 Err(err) => {
                     log(format!("stop recording failed: {err:#}"));
-                    self.last_saved = Some(format!("Tallennusvirhe: {err:#}"));
+                    self.last_saved = Some(format!("Save error: {err:#}"));
                 }
             }
         } else {
@@ -186,7 +382,7 @@ impl App {
                 Ok(p) => log(format!("recording started: {}", p.raw.display())),
                 Err(err) => {
                     log(format!("start recording failed: {err:#}"));
-                    self.last_saved = Some(format!("Nauhoitus ei alkanut: {err:#}"));
+                    self.last_saved = Some(format!("Recording did not start: {err:#}"));
                 }
             }
         }
@@ -196,7 +392,7 @@ impl App {
     fn refresh(&mut self) {
         let recording = self.engine.as_ref().is_some_and(|e| e.is_recording());
         self.record.set_enabled(self.engine.is_some());
-        self.record.set_text(if recording { "Lopeta nauhoitus" } else { "Aloita nauhoitus" });
+        self.record.set_text(if recording { "Stop Recording" } else { "Start Recording" });
         if let Some(tray) = &self.tray {
             let title = match (&self.engine, &self.error) {
                 (_, Some(_)) => Some("!".to_string()),
@@ -215,8 +411,14 @@ impl App {
     }
 
     fn tick(&mut self) {
+        if self.save_due.is_some_and(|t| Instant::now() >= t) {
+            self.flush_save();
+        }
         let Some(e) = &self.engine else { return };
         let m = e.meters();
+        let rec = e.recording_elapsed().map(|d| d.as_secs_f64());
+        self.send_meters(&m, rec);
+        let Some(e) = &self.engine else { return };
         // Hold the highest value for the 0.5 s display window.
         self.peak_hold.0 = self.peak_hold.0.max(m.in_peak_db);
         self.peak_hold.1 = self.peak_hold.1.max(m.out_peak_db);
@@ -224,7 +426,7 @@ impl App {
         if self.last_meter.elapsed() >= Duration::from_millis(500) {
             let (i, o, gr) = self.peak_hold;
             if e.is_recording() || self.last_saved.is_none() {
-                self.level.set_text(format!("Sisään {:.0} dB · ulos {:.0} dB · kompressio {:.1} dB", i.max(-90.0), o.max(-90.0), gr));
+                self.level.set_text(format!("In {:.0} dB · out {:.0} dB · compression {:.1} dB", i.max(-90.0), o.max(-90.0), gr));
             }
             self.peak_hold = (-90.0, -90.0, 0.0);
             self.last_meter = Instant::now();
@@ -232,20 +434,22 @@ impl App {
         }
     }
 
-    fn handle_menu(&mut self, ev: MenuEvent) -> bool {
+    fn handle_menu(&mut self, ev: MenuEvent, target: &EventLoopWindowTarget<UserEvent>) -> bool {
         let id = ev.id();
         log(format!("menu event: {:?}", id));
-        if id == self.record.id() {
+        if id == self.open_rack.id() {
+            self.open_window(target);
+        } else if id == self.record.id() {
             self.toggle_record();
         } else if id == self.processing.id() {
             if let Some(e) = &self.engine {
                 e.set_bypass(!self.processing.is_checked());
             }
+            self.send_init();
         } else if id == self.open_dir.id() {
-            let dir = Config::load_or_default(&self.cfg_path).unwrap_or_default().recording.directory_path();
-            let _ = std::fs::create_dir_all(&dir);
-            let _ = Command::new("open").arg(&dir).spawn();
+            self.open_folder();
         } else if id == self.edit_cfg.id() {
+            self.flush_save();
             if !self.cfg_path.exists() {
                 let _ = Config::default().save(&self.cfg_path);
             }
@@ -254,6 +458,7 @@ impl App {
             self.last_saved = None;
             self.start_engine();
         } else if id == self.quit.id() {
+            self.flush_save();
             if let Some(mut e) = self.engine.take() {
                 let _ = e.stop_recording();
             }
@@ -267,27 +472,45 @@ fn main() {
     let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     event_loop.set_activation_policy(ActivationPolicy::Accessory);
     let proxy = event_loop.create_proxy();
+    let app_proxy = proxy.clone();
     let proxy = std::sync::Mutex::new(proxy);
     MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |ev| {
         let _ = proxy.lock().unwrap().send_event(UserEvent::Menu(ev));
     })));
 
     log("app launched");
-    let mut app = App::new();
-    event_loop.run(move |event, _, control_flow| {
-        *control_flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(100));
+    let mut app = App::new(app_proxy);
+    let mut next_tick = Instant::now();
+    event_loop.run(move |event, target, control_flow| {
+        // Meters run at ~30 fps while the rack window is open, 10 fps otherwise.
+        // A fixed deadline, so a stream of mouse events cannot starve the meters.
+        let now = Instant::now();
+        if now >= next_tick {
+            app.tick();
+            let period = if app.ui.is_some() { 33 } else { 100 };
+            next_tick = now + Duration::from_millis(period);
+        }
+        *control_flow = ControlFlow::WaitUntil(next_tick);
         match event {
             Event::NewEvents(StartCause::Init) => {
                 app.build_tray();
                 app.start_engine();
+                app.open_window(target);
             }
             Event::UserEvent(UserEvent::Menu(ev)) => {
-                if app.handle_menu(ev) {
+                if app.handle_menu(ev, target) {
+                    app.ui.take();
                     app.tray.take();
                     *control_flow = ControlFlow::Exit;
                 }
             }
-            Event::NewEvents(StartCause::ResumeTimeReached { .. }) => app.tick(),
+            Event::UserEvent(UserEvent::Ipc(body)) => app.handle_ipc(&body),
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
+                // Free the web view's memory; the audio keeps running.
+                app.ui.take();
+                target.set_activation_policy_at_runtime(ActivationPolicy::Accessory);
+                log("rack window closed");
+            }
             _ => {}
         }
     });

@@ -39,14 +39,27 @@ Kaikki arvot ovat muutettavissa asetustiedostossa.
 3. Käynnistä `Live Audio.app`. Salli mikrofonin käyttö, kun macOS kysyy sitä.
 4. Valitse Google Meetin asetuksista mikrofoniksi **BlackHole 2ch**.
 
+## Säädä ääntä laiteräkin nupeilla
+
+Sovellus avaa käynnistyessään ikkunan, jossa käsittelyketju näkyy vintage-laitteina. Jokainen laite on yksi ketjun vaihe: PRE-1 (esivahvistin), PK-76 (huippukompressori), OPTO-2 (lämmin kompressori), TUBE-12 (putkisaturointi) ja LIM-1 (limitteri).
+
+- Vedä nuppia ylös tai alas, tai käytä hiiren rullaa tai nuolinäppäimiä. Shift tekee säädöstä tarkemman.
+- Tuplaklikkaa nuppia, kun haluat palauttaa oletusarvon.
+- Laitteen **ON / BYPASS** -kytkin ohittaa koko laitteen.
+- Muutos kuuluu heti. Sovellus tallentaa asetukset tiedostoon `config.toml` alle sekunnissa.
+- VU-mittarit näyttävät tulevan ja lähtevän äänen tason. Laitteiden mittarit näyttävät, montako desibeliä kompressori vaimentaa (GR, gain reduction).
+- Kun suljet ikkunan, ääni kulkee edelleen. Avaa ikkuna uudelleen valikosta **Open Rack…**.
+
 ## Käytä valikkorivisovellusta
 
-Valikkorivillä näkyy mikrofonikuvake. Valikossa on nämä toiminnot:
+Valikkorivillä näkyy mikrofonikuvake. Valikon tekstit ovat englanniksi. Valikossa on nämä toiminnot:
 
-- **Aloita nauhoitus / Lopeta nauhoitus** tallentaa kaksi WAV-tiedostoa kansioon `~/Music/Live Audio`. Nauhoituksen aikana valikkorivillä näkyy aika, esimerkiksi `● 01:23`.
-- **Käsittely päällä** valitsee, kuuleeko Meet käsitellyn vai raa'an äänen. Valinnalla voit vertailla ääniä. Tallennettu käsitelty raita on aina käsitelty.
-- **Muokkaa asetuksia** avaa asetustiedoston TextEditissä.
-- **Lataa asetukset uudelleen** ottaa muutetut asetukset käyttöön.
+- **Open Rack…** avaa laiteräkki-ikkunan.
+- **Start Recording / Stop Recording** tallentaa kaksi mono-WAV-tiedostoa kansioon `~/Music/Live Audio`. Nauhoituksen aikana valikkorivillä näkyy aika, esimerkiksi `● 01:23`.
+- **Processing On** valitsee, kuuleeko Meet käsitellyn vai raa'an äänen. Valinnalla voit vertailla ääniä. Tallennettu käsitelty raita on aina käsitelty.
+- **Edit Settings File…** avaa asetustiedoston TextEditissä.
+- **Reload Settings** ottaa käsin muutetut asetukset käyttöön.
+- Sovellus kirjoittaa tapahtumat lokiin `~/Library/Logs/LiveAudio.log`.
 
 ## Käytä komentorivityökalua
 
@@ -89,7 +102,9 @@ Luo tiedosto komennolla `live-audio config init`. Tiedostoon tarvitsee kirjoitta
 ## Tunnetut rajoitukset
 
 - Google Meet käyttää omaa melunvaimennusta ja äänenvoimakkuuden säätöä. Ne voivat osittain muuttaa käsiteltyä ääntä.
-- Jos irrotat äänikortin, valitse valikosta **Lataa asetukset uudelleen**.
+- Jos irrotat äänikortin, valitse valikosta **Reload Settings**.
+- Laiteräkki-ikkuna käyttää macOS:n WebKitiä. Auki ollessaan se vie noin 40 Mt muistia ja noin 10 % yhdestä prosessoriytimestä.
+- Kun tallennat asetukset nupeilla, sovellus kirjoittaa tiedoston `config.toml` uudelleen. Tiedostoon käsin kirjoitetut kommentit katoavat.
 - Meetissä mikrofonin nimi on "BlackHole 2ch". Oman nimen saa vain omalla ääniajurilla.
 
 ## Testaa koodi

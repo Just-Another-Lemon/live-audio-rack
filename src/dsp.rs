@@ -144,6 +144,8 @@ impl Default for LimiterSettings {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct ProcessingSettings {
+    /// When false, the preamp stage (input gain and high-pass) is bypassed.
+    pub preamp_enabled: bool,
     pub input_gain_db: f32,
     /// High-pass cutoff in Hz. 0 disables the filter.
     pub highpass_hz: f32,
@@ -156,6 +158,7 @@ pub struct ProcessingSettings {
 impl Default for ProcessingSettings {
     fn default() -> Self {
         Self {
+            preamp_enabled: true,
             input_gain_db: 0.0,
             highpass_hz: 80.0,
             peak_compressor: Default::default(),
@@ -207,6 +210,12 @@ impl Biquad {
         }
     }
 
+    /// Change the cutoff and keep the filter state, so a live change does not click.
+    pub fn set_highpass(&mut self, cutoff_hz: f32, sample_rate: f32) {
+        let n = Self::highpass(cutoff_hz, sample_rate);
+        (self.b0, self.b1, self.b2, self.a1, self.a2) = (n.b0, n.b1, n.b2, n.a1, n.a2);
+    }
+
     /// Transposed direct form II.
     #[inline]
     pub fn process(&mut self, x: f32) -> f32 {
@@ -239,6 +248,13 @@ impl PeakCompressor {
             makeup: db_to_lin(s.makeup_db),
             s: s.clone(),
         }
+    }
+
+    /// Change the settings live and keep the envelope.
+    pub fn update(&mut self, s: &PeakCompressorSettings, sample_rate: f32) {
+        let env = self.env_db;
+        *self = Self::new(s, sample_rate);
+        self.env_db = env;
     }
 
     /// Static curve: gain reduction in dB (<= 0) for an input level in dB.
@@ -304,6 +320,13 @@ impl WarmCompressor {
         }
     }
 
+    /// Change the settings live and keep the detector and envelope state.
+    pub fn update(&mut self, s: &WarmCompressorSettings, sample_rate: f32) {
+        let (ms, ef, es, g) = (self.mean_sq, self.env_fast, self.env_slow, self.gain);
+        *self = Self::new(s, sample_rate);
+        (self.mean_sq, self.env_fast, self.env_slow, self.gain) = (ms, ef, es, g);
+    }
+
     #[inline]
     pub fn process(&mut self, x: f32) -> f32 {
         let y = x * self.gain;
@@ -367,6 +390,13 @@ impl Saturation {
         }
     }
 
+    /// Change the settings live and keep the DC blocker state.
+    pub fn update(&mut self, s: &SaturationSettings, sample_rate: f32) {
+        let (x1, y1) = (self.dc_x1, self.dc_y1);
+        *self = Self::new(s, sample_rate);
+        (self.dc_x1, self.dc_y1) = (x1, y1);
+    }
+
     #[inline]
     pub fn process(&mut self, x: f32) -> f32 {
         let wet = ((self.drive * (x + self.bias)).tanh() - self.offset) * self.norm;
@@ -393,6 +423,13 @@ pub struct Limiter {
 impl Limiter {
     pub fn new(s: &LimiterSettings, sample_rate: f32) -> Self {
         Self { ceiling: db_to_lin(s.ceiling_db), rel: time_coef(s.release_ms, sample_rate), gain: 1.0 }
+    }
+
+    /// Change the settings live and keep the current gain.
+    pub fn update(&mut self, s: &LimiterSettings, sample_rate: f32) {
+        let g = self.gain;
+        *self = Self::new(s, sample_rate);
+        self.gain = g;
     }
 
     #[inline]
@@ -426,7 +463,11 @@ pub struct Reduction {
 
 #[derive(Debug, Clone)]
 pub struct Chain {
+    sample_rate: f32,
+    /// Target input gain and the smoothed gain in use (no zipper noise on knob moves).
     input_gain: f32,
+    gain_now: f32,
+    gain_coef: f32,
     hpf: Biquad,
     peak: Option<PeakCompressor>,
     warm: Option<WarmCompressor>,
@@ -436,9 +477,13 @@ pub struct Chain {
 
 impl Chain {
     pub fn new(s: &ProcessingSettings, sample_rate: f32) -> Self {
+        let input_gain = if s.preamp_enabled { db_to_lin(s.input_gain_db) } else { 1.0 };
         Self {
-            input_gain: db_to_lin(s.input_gain_db),
-            hpf: Biquad::highpass(s.highpass_hz, sample_rate),
+            sample_rate,
+            input_gain,
+            gain_now: input_gain,
+            gain_coef: time_coef(10.0, sample_rate),
+            hpf: Biquad::highpass(if s.preamp_enabled { s.highpass_hz } else { 0.0 }, sample_rate),
             peak: s.peak_compressor.enabled.then(|| PeakCompressor::new(&s.peak_compressor, sample_rate)),
             warm: s.warm_compressor.enabled.then(|| WarmCompressor::new(&s.warm_compressor, sample_rate)),
             sat: s.saturation.enabled.then(|| Saturation::new(&s.saturation, sample_rate)),
@@ -446,9 +491,29 @@ impl Chain {
         }
     }
 
+    /// Apply new settings while audio runs. Keeps filter and envelope state, so
+    /// a knob move does not click. Does not allocate: safe in the audio callback.
+    pub fn update(&mut self, s: &ProcessingSettings) {
+        let sr = self.sample_rate;
+        self.input_gain = if s.preamp_enabled { db_to_lin(s.input_gain_db) } else { 1.0 };
+        self.hpf.set_highpass(if s.preamp_enabled { s.highpass_hz } else { 0.0 }, sr);
+        fn upd<T>(slot: &mut Option<T>, enabled: bool, make: impl FnOnce() -> T, update: impl FnOnce(&mut T)) {
+            match (enabled, slot.as_mut()) {
+                (true, Some(x)) => update(x),
+                (true, None) => *slot = Some(make()),
+                (false, _) => *slot = None,
+            }
+        }
+        upd(&mut self.peak, s.peak_compressor.enabled, || PeakCompressor::new(&s.peak_compressor, sr), |c| c.update(&s.peak_compressor, sr));
+        upd(&mut self.warm, s.warm_compressor.enabled, || WarmCompressor::new(&s.warm_compressor, sr), |c| c.update(&s.warm_compressor, sr));
+        upd(&mut self.sat, s.saturation.enabled, || Saturation::new(&s.saturation, sr), |c| c.update(&s.saturation, sr));
+        upd(&mut self.lim, s.limiter.enabled, || Limiter::new(&s.limiter, sr), |c| c.update(&s.limiter, sr));
+    }
+
     #[inline]
     pub fn process(&mut self, x: f32) -> f32 {
-        let mut y = self.hpf.process(x * self.input_gain);
+        self.gain_now = self.gain_coef * self.gain_now + (1.0 - self.gain_coef) * self.input_gain;
+        let mut y = self.hpf.process(x * self.gain_now);
         if let Some(c) = &mut self.peak {
             y = c.process(y);
         }
@@ -604,4 +669,36 @@ mod tests {
         let r = ch.reduction();
         assert!(r.peak < -1.0 && r.warm < -1.0);
     }
+
+    #[test]
+    fn live_update_matches_new_chain() {
+        let mut s2 = ProcessingSettings::default();
+        s2.highpass_hz = 120.0;
+        s2.peak_compressor.threshold_db = -18.0;
+        s2.warm_compressor.ratio = 4.0;
+        s2.saturation.enabled = false;
+        s2.limiter.ceiling_db = -3.0;
+        let mut a = Chain::new(&ProcessingSettings::default(), SR);
+        a.update(&s2);
+        let mut b = Chain::new(&s2, SR);
+        for i in 0..48_000 {
+            let x = 0.8 * (i as f32 * 0.05).sin();
+            let (ya, yb) = (a.process(x), b.process(x));
+            assert!((ya - yb).abs() < 1e-5, "sample {i}: {ya} vs {yb}");
+        }
+    }
+
+    #[test]
+    fn preamp_bypass_ignores_gain() {
+        let mut s = ProcessingSettings::default();
+        s.input_gain_db = 12.0;
+        s.preamp_enabled = false;
+        s.peak_compressor.enabled = false;
+        s.warm_compressor.enabled = false;
+        s.saturation.enabled = false;
+        s.limiter.enabled = false;
+        let mut c = Chain::new(&s, SR);
+        assert_eq!(c.process(0.1), 0.1);
+    }
+
 }
