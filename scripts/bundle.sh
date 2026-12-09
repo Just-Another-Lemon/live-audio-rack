@@ -23,7 +23,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>$VERSION</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
-  <key>NSMicrophoneUsageDescription</key><string>Live Audio Rack käsittelee mikrofonisi äänen ja tallentaa sen.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Live Audio Rack processes and records the sound of your microphone.</string>
 </dict>
 </plist>
 PLIST

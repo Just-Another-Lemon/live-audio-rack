@@ -25,7 +25,7 @@ pub struct DeviceSettings {
 impl Default for DeviceSettings {
     fn default() -> Self {
         Self {
-            input: "Studio 68c".into(),
+            input: String::new(),
             input_channel: 1,
             live_output: true,
             buffer_frames: 256,

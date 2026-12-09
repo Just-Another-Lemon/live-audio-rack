@@ -169,4 +169,38 @@ mod tests {
         assert!(r.underruns <= 1, "underruns {}", r.underruns);
         assert!(r.current_ratio() < 1.0);
     }
+
+    /// Any input rate into the 48 kHz driver: the fill stays bounded and a 440 Hz
+    /// tone comes out at 440 Hz.
+    #[test]
+    fn converts_common_input_rates_to_48k() {
+        for in_nom in [16_000.0, 24_000.0, 44_100.0, 48_000.0, 88_200.0, 96_000.0, 192_000.0f64] {
+            let out_rate = 48_000.0;
+            let rb = HeapRb::<f32>::new(in_nom as usize);
+            let (mut prod, mut cons) = rb.split();
+            let in_block = (in_nom / 48_000.0 * 256.0).round() as usize;
+            let target = (in_nom * 0.01) as usize + 2 * in_block;
+            let mut r = DriftReader::new(in_nom / out_rate, target, out_rate);
+            let mut out = vec![0.0f32; 256];
+            let (mut in_pos, mut phase, mut produced) = (0.0f64, 0.0f64, Vec::new());
+            for _ in 0..(20.0 * out_rate / 256.0) as usize {
+                in_pos += 256.0 * in_nom / out_rate;
+                while in_pos >= in_block as f64 {
+                    in_pos -= in_block as f64;
+                    for _ in 0..in_block {
+                        phase += 2.0 * std::f64::consts::PI * 440.0 / in_nom;
+                        let _ = prod.try_push(phase.sin() as f32 * 0.5);
+                    }
+                }
+                r.read(&mut cons, &mut out);
+                produced.extend_from_slice(&out);
+            }
+            assert_eq!(r.overruns, 0, "{in_nom} Hz: overruns");
+            assert!(r.underruns <= 1, "{in_nom} Hz: underruns {}", r.underruns);
+            // Count rising zero crossings over the last 10 s.
+            let tail = &produced[produced.len() - 480_000..];
+            let ups = tail.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count() as f64;
+            assert!((ups / 10.0 - 440.0).abs() < 2.0, "{in_nom} Hz: tone at {} Hz", ups / 10.0);
+        }
+    }
 }

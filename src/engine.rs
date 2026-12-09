@@ -340,7 +340,7 @@ pub struct Engine {
     /// The captured sample (raw voice), at the input sample rate.
     sample: Option<Arc<Vec<f32>>>,
     capture: Vec<f32>,
-    /// Waveform columns of the sample being recorded, one per PEAK_BLOCK samples,
+    /// Waveform columns of the sample being recorded, one per 10 ms of input,
     /// that the UI has not got yet; the running peak of the unfinished column.
     live_peaks: Vec<f32>,
     live_acc: (f32, usize),
@@ -451,14 +451,19 @@ impl Engine {
             }
         };
 
+        // Some devices refuse the requested buffer size. Then use the device's own size.
+        let in_frames = match in_def.buffer_size() {
+            cpal::SupportedBufferSize::Range { min, max } if (*min..=*max).contains(&dev.buffer_frames) => dev.buffer_frames,
+            _ => 0,
+        };
         let input_stream = in_dev
             .build_input_stream::<f32, _, _>(
-                stream_config(in_channels, in_rate, dev.buffer_frames),
+                stream_config(in_channels, in_rate, in_frames),
                 input_cb,
                 err_counter(shared.clone()),
                 None,
             )
-            .with_context(|| format!("cannot open input {} (try buffer_frames = 0)", device_name(&in_dev)))?;
+            .with_context(|| format!("cannot open input {}", device_name(&in_dev)))?;
 
         let output_stream = match out_dev {
             Some((dev_id, out_rate)) => {
@@ -617,7 +622,7 @@ impl Engine {
                 let (m, c) = &mut self.live_acc;
                 *m = m.max(x.abs());
                 *c += 1;
-                if *c == PEAK_BLOCK {
+                if *c >= self.info.input_rate as usize / PEAK_COLS_PER_SEC {
                     self.live_peaks.push(m.min(1.0));
                     self.live_acc = (0.0, 0);
                 }
@@ -625,8 +630,7 @@ impl Engine {
         }
     }
 
-    /// Waveform columns recorded since the previous call, one per PEAK_BLOCK input
-    /// samples (10 ms at 48 kHz), 0..1. For drawing the sample while it records.
+    /// Waveform columns recorded since the previous call, one per 10 ms of input, 0..1. For drawing the sample while it records.
     pub fn take_live_peaks(&mut self) -> Vec<f32> {
         std::mem::take(&mut self.live_peaks)
     }
@@ -717,7 +721,9 @@ impl Engine {
         let (och, orate) = (def.channels() as usize, def.sample_rate());
         let device = device_name(&dev);
         let in_rate = self.info.input_rate;
-        let mut chain = Chain::new(&self.processing, in_rate as f32);
+        // The chain runs once per output frame, so it must know the output rate:
+        // filters and time constants are then right at any pair of rates.
+        let mut chain = Chain::new(&self.processing, orate as f32);
         let (settings_tx, mut settings_rx) = HeapRb::<ProcessingSettings>::new(64).split();
         let sh = self.shared.clone();
         let start0 = sh.loop_start.load(Ordering::Relaxed);
@@ -752,7 +758,6 @@ impl Engine {
                 if pos >= end {
                     pos = start + (pos - end);
                 }
-                // The chain runs once per input sample; at equal rates this is exact.
                 let y = chain.process(x);
                 pin = pin.max(x.abs());
                 pout = pout.max(y.abs());
@@ -830,8 +835,8 @@ impl Engine {
 pub const MAX_SAMPLE_SECS: usize = 60;
 /// Shortest loop the trim handles allow, in seconds.
 pub const MIN_LOOP_SECS: f64 = 0.1;
-/// Input samples per live waveform column.
-pub const PEAK_BLOCK: usize = 480;
+/// Live waveform columns per second of sample, at any input sample rate.
+pub const PEAK_COLS_PER_SEC: usize = 100;
 
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(tag = "state", rename_all = "lowercase")]
