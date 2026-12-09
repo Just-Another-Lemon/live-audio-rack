@@ -1,7 +1,7 @@
-// Loads dist/LiveAudio.driver through CFPlugIn, the same way coreaudiod does, with a fake
+// Loads dist/LiveAudioRack.driver through CFPlugIn, the same way coreaudiod does, with a fake
 // host, and checks the properties and the audio path. No root, no coreaudiod restart.
 //   ./scripts/build-driver.sh && clang -framework CoreFoundation -framework CoreAudio \
-//       -o dist/test_driver driver/test_driver.c && dist/test_driver dist/LiveAudio.driver
+//       -o dist/test_driver driver/test_driver.c && dist/test_driver dist/LiveAudioRack.driver
 
 #include <CoreAudio/AudioServerPlugIn.h>
 #include <math.h>
@@ -59,7 +59,7 @@ static void io(AudioObjectID dev, AudioObjectID stream, UInt32 op, Float64 t, Fl
 }
 
 int main(int argc, char** argv) {
-    const char* path = argc > 1 ? argv[1] : "dist/LiveAudio.driver";
+    const char* path = argc > 1 ? argv[1] : "dist/LiveAudioRack.driver";
     CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8*)path, (CFIndex)strlen(path), true);
     CFPlugInRef plugin = CFPlugInCreate(NULL, url);
     if (!plugin) { printf("FAIL: cannot load %s\n", path); return 1; }
@@ -75,10 +75,10 @@ int main(int argc, char** argv) {
     UInt32 n = get_list(kAudioObjectPlugInObject, kAudioPlugInPropertyDeviceList, kAudioObjectPropertyScopeGlobal, ids, 8);
     CHECK(n == 2, "device count %u", n);
     AudioObjectID mic = ids[0], src = ids[1];
-    CHECK(cfstr_is(mic, kAudioObjectPropertyName, "Live Audio"), "mic name");
-    CHECK(cfstr_is(src, kAudioObjectPropertyName, "Live Audio Source"), "source name");
-    CHECK(cfstr_is(mic, kAudioDevicePropertyDeviceUID, "LiveAudioMic_UID"), "mic uid");
-    CHECK(cfstr_is(src, kAudioDevicePropertyDeviceUID, "LiveAudioSource_UID"), "source uid");
+    CHECK(cfstr_is(mic, kAudioObjectPropertyName, "Live Audio Rack"), "mic name");
+    CHECK(cfstr_is(src, kAudioObjectPropertyName, "Live Audio Rack Source"), "source name");
+    CHECK(cfstr_is(mic, kAudioDevicePropertyDeviceUID, "LiveAudioRackMic_UID"), "mic uid");
+    CHECK(cfstr_is(src, kAudioDevicePropertyDeviceUID, "LiveAudioRackSource_UID"), "source uid");
     CHECK(get_u32(mic, kAudioDevicePropertyIsHidden, kAudioObjectPropertyScopeGlobal) == 0, "mic visible");
     CHECK(get_u32(src, kAudioDevicePropertyIsHidden, kAudioObjectPropertyScopeGlobal) == 1, "source hidden");
     CHECK(get_u32(mic, kAudioObjectPropertyClass, kAudioObjectPropertyScopeGlobal) == kAudioDeviceClassID, "mic class");
@@ -86,7 +86,7 @@ int main(int argc, char** argv) {
     // UID lookup, as the app will do it
     {
         AudioObjectPropertyAddress a = { kAudioPlugInPropertyTranslateUIDToDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
-        CFStringRef uid = CFSTR("LiveAudioSource_UID");
+        CFStringRef uid = CFSTR("LiveAudioRackSource_UID");
         AudioObjectID found = 0; UInt32 sz = 0;
         CHECK(DRV->GetPropertyData(D, kAudioObjectPlugInObject, 0, &a, sizeof uid, &uid, sizeof found, &sz, &found) == 0 && found == src, "translate uid");
         uid = CFSTR("nope");

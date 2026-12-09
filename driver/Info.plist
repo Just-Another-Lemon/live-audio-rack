@@ -5,13 +5,13 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleExecutable</key>
-	<string>LiveAudioDriver</string>
+	<string>LiveAudioRackDriver</string>
 	<key>CFBundleIdentifier</key>
-	<string>fi.liveaudio.driver</string>
+	<string>fi.liveaudiorack.driver</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>LiveAudio</string>
+	<string>LiveAudioRack</string>
 	<key>CFBundlePackageType</key>
 	<string>BNDL</string>
 	<key>CFBundleShortVersionString</key>
@@ -21,7 +21,7 @@
 	<key>CFPlugInFactories</key>
 	<dict>
 		<key>52C0094F-C360-4712-BC7E-7763BC36CBA4</key>
-		<string>LiveAudioDriver_Create</string>
+		<string>LiveAudioRack_Create</string>
 	</dict>
 	<key>CFPlugInTypes</key>
 	<dict>

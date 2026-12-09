@@ -18,10 +18,10 @@ use wry::{WebView, WebViewBuilder};
 
 const RACK_HTML: &str = include_str!("../../ui/rack.html");
 
-/// Append a line to ~/Library/Logs/LiveAudio.log.
+/// Append a line to ~/Library/Logs/LiveAudioRack.log.
 fn log(msg: impl AsRef<str>) {
     use std::io::Write;
-    let path = dirs::home_dir().unwrap_or_default().join("Library/Logs/LiveAudio.log");
+    let path = dirs::home_dir().unwrap_or_default().join("Library/Logs/LiveAudioRack.log");
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
         let _ = writeln!(f, "{} {}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"), msg.as_ref());
     }
@@ -144,7 +144,7 @@ impl App {
             open_dir: MenuItem::new("Open Recordings Folder", true, None),
             edit_cfg: MenuItem::new("Edit Settings File…", true, None),
             restart: MenuItem::new("Reload Settings", true, None),
-            quit: MenuItem::new("Quit Live Audio", true, None),
+            quit: MenuItem::new("Quit Live Audio Rack", true, None),
             last_saved: None,
             peak_hold: (-90.0, -90.0, 0.0),
             last_meter: Instant::now(),
@@ -172,7 +172,7 @@ impl App {
             TrayIconBuilder::new()
                 .with_menu(Box::new(menu))
                 .with_icon_templated(mic_icon(36))
-                .with_tooltip("Live Audio")
+                .with_tooltip("Live Audio Rack")
                 .build()
                 .expect("tray icon"),
         );
@@ -194,11 +194,16 @@ impl App {
                     Some(o) => format!("{} (ch. {}) → {}", i.input_name, i.input_channel, o),
                     None => format!("{} (ch. {}) → recording only", i.input_name, i.input_channel),
                 };
+                if let Some(oe) = &i.output_error {
+                    log(format!("no live output: {oe}"));
+                }
                 log(format!("engine started: {route}, latency {:.1} ms", i.est_latency_ms));
                 self.status.set_text(route);
                 e.set_bypass(!self.processing.is_checked());
+                // The engine runs (it can record) even when the driver is missing;
+                // the rack shows why Meet gets no audio.
+                self.error = e.info.output_error.clone();
                 self.engine = Some(e);
-                self.error = None;
             }
             Err(err) => {
                 log(format!("engine failed: {err:#}"));
@@ -222,7 +227,7 @@ impl App {
         }
         // Centre on the main display (the one with the menu bar).
         let (w, h): (f64, f64) = (1100.0, 900.0);
-        let mut builder = WindowBuilder::new().with_title("Live Audio").with_inner_size(LogicalSize::new(w, h));
+        let mut builder = WindowBuilder::new().with_title("Live Audio Rack").with_inner_size(LogicalSize::new(w, h));
         if let Some(m) = target.primary_monitor() {
             let sz = m.size().to_logical::<f64>(m.scale_factor());
             let pos = m.position().to_logical::<f64>(m.scale_factor());
@@ -279,13 +284,13 @@ impl App {
             }
             None => ("Not running".to_string(), false),
         };
-        // Input devices for the selector. Our own output device is left out: using it
-        // as the input would feed the output back into itself.
+        // Input devices for the selector. Our own microphone is left out: using it as
+        // the input would feed the output back into itself.
         let out_name = self.engine.as_ref().and_then(|e| e.info.output_name.clone()).unwrap_or_default();
         let inputs: Vec<_> = live_audio::engine::list_devices()
             .unwrap_or_default()
             .into_iter()
-            .filter(|d| d.inputs > 0 && d.name != out_name)
+            .filter(|d| d.inputs > 0 && d.name != live_audio::virtual_out::MIC_NAME)
             .map(|d| serde_json::json!({"name": d.name, "channels": d.inputs}))
             .collect();
         let input = self.engine.as_ref().map_or(self.cfg.devices.input.clone(), |e| e.info.input_name.clone());

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 fn main() -> anyhow::Result<()> {
     let mut cfg = Config::load_or_default(&Config::default_path())?;
-    cfg.devices.output.clear(); // no live output, so BlackHole carries only the sampler
+    cfg.devices.live_output = false; // only the sampler plays
     cfg.devices.monitor = "BlackHole".into();
     let mut e = Engine::start(&cfg)?;
     e.start_sample();

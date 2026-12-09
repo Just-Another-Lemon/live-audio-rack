@@ -6,6 +6,7 @@
 
 use crate::config::Config;
 use crate::drift::DriftReader;
+use crate::virtual_out::{MIC_NAME, VirtualOutput};
 use crate::dsp::{Chain, ProcessingSettings, lin_to_db};
 use anyhow::{Context, Result, anyhow, bail};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -315,13 +316,15 @@ pub struct EngineInfo {
     pub input_rate: u32,
     pub output_name: Option<String>,
     pub output_rate: Option<u32>,
+    /// Why there is no live output although one was wanted (driver missing).
+    pub output_error: Option<String>,
     pub buffer_frames: Option<u32>,
     pub est_latency_ms: f32,
 }
 
 pub struct Engine {
     _input: Stream,
-    _output: Option<Stream>,
+    _output: Option<VirtualOutput>,
     shared: Arc<Shared>,
     rec_tx: mpsc::Sender<RecCmd>,
     rec_thread: Option<JoinHandle<()>>,
@@ -366,14 +369,17 @@ impl Engine {
         let ch = (dev.input_channel - 1) as usize;
         let nch = in_channels as usize;
 
-        let out_dev = if dev.output.trim().is_empty() { None } else { Some(find_device(&dev.output, false)?) };
-        let (out_rate, out_channels) = match &out_dev {
-            Some(d) => {
-                let c = d.default_output_config().context("output device has no output config")?;
-                (Some(c.sample_rate()), c.channels())
+        // Live output always goes to our own driver's hidden source device, which feeds
+        // the "Live Audio Rack" microphone. Without the driver the engine still records.
+        let (out_dev, output_error) = if dev.live_output {
+            match VirtualOutput::probe() {
+                Ok(p) => (Some(p), None),
+                Err(e) => (None, Some(format!("{e:#}"))),
             }
-            None => (None, 0),
+        } else {
+            (None, None)
         };
+        let out_rate = out_dev.map(|(_, rate)| rate);
 
         let shared = Arc::new(Shared::default());
         shared.drift_ratio.store(1.0f64.to_bits(), Ordering::Relaxed);
@@ -444,19 +450,11 @@ impl Engine {
             )
             .with_context(|| format!("cannot open input {} (try buffer_frames = 0)", device_name(&in_dev)))?;
 
-        let output_stream = match &out_dev {
-            Some(d) => {
-                let out_rate = out_rate.unwrap();
+        let output_stream = match out_dev {
+            Some((dev_id, out_rate)) => {
                 let mut reader = DriftReader::new(in_rate as f64 / out_rate as f64, target_fill, out_rate as f64);
-                let mut mono = vec![0.0f32; 16384];
                 let sh = shared.clone();
-                let och = out_channels as usize;
-                let cb = move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
-                    let frames = data.len() / och;
-                    if mono.len() < frames {
-                        mono.resize(frames, 0.0);
-                    }
-                    let m = &mut mono[..frames];
+                let render = move |m: &mut [f32]| {
                     let (u, o) = (reader.underruns, reader.overruns);
                     reader.read(&mut out_cons, m);
                     if reader.underruns != u {
@@ -466,19 +464,8 @@ impl Engine {
                         sh.overruns.fetch_add(reader.overruns - o, Ordering::Relaxed);
                     }
                     sh.drift_ratio.store(reader.current_ratio().to_bits(), Ordering::Relaxed);
-                    for (frame, &s) in data.chunks_exact_mut(och).zip(m.iter()) {
-                        frame.fill(s);
-                    }
                 };
-                let s = d
-                    .build_output_stream::<f32, _, _>(
-                        stream_config(out_channels, out_rate, dev.buffer_frames),
-                        cb,
-                        err_counter(shared.clone()),
-                        None,
-                    )
-                    .with_context(|| format!("cannot open output {}", device_name(d)))?;
-                Some(s)
+                Some(VirtualOutput::start(dev_id, dev.buffer_frames, Box::new(render))?)
             }
             None => None,
         };
@@ -490,16 +477,14 @@ impl Engine {
             .spawn(move || recorder_thread(rec_cons, rec_rx, sh, in_rate))?;
 
         input_stream.play()?;
-        if let Some(s) = &output_stream {
-            s.play()?;
-        }
 
         let info = EngineInfo {
             input_name: device_name(&in_dev),
             input_channel: dev.input_channel,
             input_channels: in_channels,
             input_rate: in_rate,
-            output_name: out_dev.as_ref().map(device_name),
+            output_name: has_output.then(|| MIC_NAME.to_string()),
+            output_error,
             output_rate: out_rate,
             buffer_frames: (dev.buffer_frames > 0).then_some(dev.buffer_frames),
             est_latency_ms: if has_output { target_fill as f32 * 1000.0 / in_rate as f32 + bf as f32 * 1000.0 / in_rate as f32 } else { 0.0 },

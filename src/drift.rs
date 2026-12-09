@@ -1,6 +1,6 @@
 //! Clock-drift compensation between two audio devices.
 //!
-//! The input device (e.g. Studio 68c) and the output device (e.g. BlackHole) each run on
+//! The input device (e.g. Studio 68c) and the output device (e.g. the Live Audio Rack driver) each run on
 //! their own clock. Over minutes the clocks drift apart, so a plain FIFO would slowly run
 //! empty or overflow and cause clicks. `DriftReader` reads from the FIFO with a cubic
 //! interpolating resampler whose ratio is nudged so that the FIFO fill stays near a target.

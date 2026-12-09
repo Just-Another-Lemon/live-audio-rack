@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Live Audio</title>
+<title>Live Audio Rack</title>
 <style>
 :root{--cond:'Avenir Next Condensed','DIN Condensed','Helvetica Neue',sans-serif;--mono:'SF Mono',Menlo,monospace}
 html,body{margin:0;background:#17140f;overflow-x:hidden;-webkit-user-select:none;user-select:none;cursor:default}
@@ -52,7 +52,7 @@ body.mouse .knob:focus-visible{outline:none}
 <section class="unit" style="gap:20px;height:196px;background:linear-gradient(180deg,#2a2724,#1c1a18)">
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 <div style="display:flex;flex-direction:column;gap:9px;width:250px">
-<h1 style="margin:0;font:700 30px/1 var(--cond);letter-spacing:.1em;white-space:nowrap;color:#f0b75a">LIVE AUDIO</h1>
+<h1 style="margin:0;font:700 26px/1 var(--cond);letter-spacing:.08em;white-space:nowrap;color:#f0b75a">LIVE AUDIO RACK</h1>
 <div class="lbl" style="color:#a59a85">MASTER · MA-1</div>
 <div style="display:grid;grid-template-columns:30px minmax(0,1fr) 72px;gap:6px;align-items:center">
 <label class="lbl" for="inDev" style="color:#a59a85">IN</label>
@@ -321,7 +321,7 @@ function drawDevices(st){
   if(!inputs.some(d=>d.name===st.input)){ const o=document.createElement('option'); o.value=st.input; o.textContent=st.input+' (not found)'; inDev.appendChild(o); }
   inDev.value=st.input; drawChannels(st.input, st.channel);
   const lock='<svg width="10" height="12" viewBox="0 0 10 12" aria-hidden="true"><rect x="1" y="5" width="8" height="7" rx="1" fill="#a59a85"/><path d="M3 5V3.5a2 2 0 0 1 4 0V5" stroke="#a59a85" stroke-width="1.4" fill="none"/></svg>';
-  document.getElementById('outDev').innerHTML=lock+'<span>'+(st.output||'none')+'</span>';
+  document.getElementById('outDev').innerHTML=lock+'<span>'+(st.output||'not available')+'</span>';
 }
 function drawChannels(name, ch){
   const d=inputs.find(x=>x.name===name), n=d?d.channels:1;

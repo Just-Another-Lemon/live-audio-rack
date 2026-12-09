@@ -1,10 +1,10 @@
-// Live Audio virtual microphone: an AudioServerPlugIn for macOS.
+// Live Audio Rack virtual microphone: an AudioServerPlugIn for macOS.
 //
 // The driver publishes two devices that share one clock and one ring buffer:
 //
-//   "Live Audio"         visible, input only.  Apps such as Google Meet pick it as a mic.
-//   "Live Audio Source"  hidden, output only.  Only the Live Audio app writes to it; the
-//                        app finds it with kAudioHardwarePropertyTranslateUIDToDevice.
+//   "Live Audio Rack"         visible, input only.  Apps such as Google Meet pick it as a mic.
+//   "Live Audio Rack Source"  hidden, output only.  Only the Live Audio Rack app writes to
+//                             it; the app finds it with kAudioHardwarePropertyTranslateUIDToDevice.
 //
 // What the app writes to the source device comes out of the mic device. When nothing
 // writes, the mic gives silence. Format: 1 channel, 32-bit float, 48 kHz.
@@ -38,12 +38,12 @@ enum {
 #define kZeroTimeStampPeriod 16384u  // frames between two clock anchor points
 #define kClockDomain 0x4C41554Du     // 'LAUM': both devices share this clock
 
-#define kManufacturer CFSTR("Live Audio")
-#define kMicName CFSTR("Live Audio")
-#define kMicUID CFSTR("LiveAudioMic_UID")
-#define kSrcName CFSTR("Live Audio Source")
-#define kSrcUID CFSTR("LiveAudioSource_UID")
-#define kModelUID CFSTR("LiveAudio_ModelUID")
+#define kManufacturer CFSTR("Live Audio Rack")
+#define kMicName CFSTR("Live Audio Rack")
+#define kMicUID CFSTR("LiveAudioRackMic_UID")
+#define kSrcName CFSTR("Live Audio Rack Source")
+#define kSrcUID CFSTR("LiveAudioRackSource_UID")
+#define kModelUID CFSTR("LiveAudioRack_ModelUID")
 
 typedef struct {
     AudioObjectID device;
@@ -620,7 +620,7 @@ static AudioServerPlugInDriverInterface gInterface = {
 };
 
 // CFPlugIn factory, named in Info.plist under CFPlugInFactories.
-EXPORT void* LiveAudioDriver_Create(CFAllocatorRef inAllocator, CFUUIDRef inRequestedTypeUUID) {
+EXPORT void* LiveAudioRack_Create(CFAllocatorRef inAllocator, CFUUIDRef inRequestedTypeUUID) {
     (void)inAllocator;
     if (CFEqual(inRequestedTypeUUID, kAudioServerPlugInTypeUUID)) return gDriverRef;
     return NULL;

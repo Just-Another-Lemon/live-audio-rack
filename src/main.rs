@@ -30,10 +30,7 @@ enum Cmd {
         /// 1-based input channel
         #[arg(short, long)]
         channel: Option<u16>,
-        /// Output device name (e.g. "BlackHole 2ch")
-        #[arg(short, long)]
-        output: Option<String>,
-        /// Do not send audio to any output device
+        /// Do not send audio to the "Live Audio Rack" microphone
         #[arg(long)]
         no_output: bool,
         /// Record raw + processed WAV files from the start
@@ -86,18 +83,15 @@ fn main() -> Result<()> {
 
     match cli.cmd {
         Cmd::List => list(),
-        Cmd::Run { input, channel, output, no_output, record, duration, dir, plain } => {
+        Cmd::Run { input, channel, no_output, record, duration, dir, plain } => {
             if let Some(v) = input {
                 cfg.devices.input = v;
             }
             if let Some(v) = channel {
                 cfg.devices.input_channel = v;
             }
-            if let Some(v) = output {
-                cfg.devices.output = v;
-            }
             if no_output {
-                cfg.devices.output.clear();
+                cfg.devices.live_output = false;
             }
             if let Some(v) = dir {
                 cfg.recording.directory = v;
@@ -159,7 +153,10 @@ fn run(cfg: &Config, record: bool, duration: Option<f64>, plain: bool) -> Result
     eprintln!("Input : {} (channel {}/{}, {} Hz)", i.input_name, i.input_channel, i.input_channels, i.input_rate);
     match &i.output_name {
         Some(o) => eprintln!("Output: {o} ({} Hz), estimated latency {:.1} ms", i.output_rate.unwrap(), i.est_latency_ms),
-        None => eprintln!("Output: none (record only)"),
+        None => match &i.output_error {
+            Some(e) => eprintln!("Output: none, {e}"),
+            None => eprintln!("Output: none (record only)"),
+        },
     }
     if record {
         let p = engine.start_recording()?;

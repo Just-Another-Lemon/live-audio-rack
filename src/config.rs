@@ -10,8 +10,9 @@ pub struct DeviceSettings {
     pub input: String,
     /// 1-based input channel that has the microphone.
     pub input_channel: u16,
-    /// Part of the output device name. Empty = no live output (record only).
-    pub output: String,
+    /// Send the processed audio to the "Live Audio Rack" microphone (our own driver).
+    /// false = record only.
+    pub live_output: bool,
     /// Requested hardware buffer size in frames. 0 = device default.
     pub buffer_frames: u32,
     /// Extra safety buffer between input and output, in milliseconds.
@@ -26,7 +27,7 @@ impl Default for DeviceSettings {
         Self {
             input: "Studio 68c".into(),
             input_channel: 1,
-            output: "BlackHole 2ch".into(),
+            live_output: true,
             buffer_frames: 256,
             latency_ms: 10.0,
             monitor: String::new(),
@@ -43,7 +44,7 @@ pub struct RecordingSettings {
 
 impl Default for RecordingSettings {
     fn default() -> Self {
-        Self { directory: "~/Music/Live Audio".into() }
+        Self { directory: "~/Music/Live Audio Rack".into() }
     }
 }
 
