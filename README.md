@@ -306,4 +306,17 @@ Bug reports and pull requests are welcome.
 
 ## License
 
-Live Audio Rack is free software under the [MIT License](LICENSE).
+Live Audio Rack is source-available software under the [PolyForm Shield License 1.0.0](LICENSE). Copyright (c) 2026 Just Another Lemon.
+
+The license allows these things:
+
+- You can download, install and use the app for free, also at work and in paid client calls.
+- You can read the code, build it from source and change it for your own use.
+
+The license does not allow this:
+
+- You must not sell or give away the app, a changed copy of it or parts of its code as a product that competes with Live Audio Rack. Only Just Another Lemon sells the app.
+
+Ask Just Another Lemon if you want to use the code in some other way.
+
+The app uses open source libraries with the MIT, Apache 2.0 and BSD licenses. Their licenses stay in effect for their own code.
