@@ -49,6 +49,11 @@ enum Cmd {
         #[arg(long)]
         plain: bool,
     },
+    /// Manage the config file
+    Config {
+        #[command(subcommand)]
+        action: ConfigCmd,
+    },
     /// Process an existing WAV file offline with the same chain (e.g. a raw recording)
     Process {
         input: PathBuf,
@@ -58,6 +63,19 @@ enum Cmd {
         /// 1-based channel to use from a multichannel file
         #[arg(short, long, default_value_t = 1)]
         channel: u16,
+    },
+}
+
+#[derive(Subcommand)]
+enum ConfigCmd {
+    /// Print the config file path
+    Path,
+    /// Print the effective config (file + defaults)
+    Show,
+    /// Write a config file with all default values (use --force to overwrite)
+    Init {
+        #[arg(long)]
+        force: bool,
     },
 }
 
@@ -87,6 +105,24 @@ fn main() -> Result<()> {
             run(&cfg, record, duration, plain)
         }
         Cmd::Process { input, output, channel } => process(&cfg, &input, output, channel),
+        Cmd::Config { action } => match action {
+            ConfigCmd::Path => {
+                println!("{}", cfg_path.display());
+                Ok(())
+            }
+            ConfigCmd::Show => {
+                print!("{}", cfg.to_toml());
+                Ok(())
+            }
+            ConfigCmd::Init { force } => {
+                if cfg_path.exists() && !force {
+                    bail!("{} already exists (use --force to overwrite)", cfg_path.display());
+                }
+                Config::default().save(&cfg_path)?;
+                println!("Wrote {}", cfg_path.display());
+                Ok(())
+            }
+        },
     }
 }
 
