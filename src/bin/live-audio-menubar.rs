@@ -332,6 +332,7 @@ impl App {
             "sampler": self.engine.as_ref().map(|e| e.sampler_state()),
             "in": m.in_peak_db.max(-90.0),
             "out": m.out_peak_db.max(-90.0),
+            "grG": m.gr_gate_db,
             "grP": m.gr_peak_db,
             "grW": m.gr_warm_db,
             "grL": m.gr_limiter_db,

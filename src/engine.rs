@@ -98,6 +98,7 @@ struct Shared {
     bypass: AtomicBool,
     peak_in: AtomicU32,
     peak_out: AtomicU32,
+    gr_gate: AtomicU32,
     gr_peak: AtomicU32,
     gr_warm: AtomicU32,
     gr_lim: AtomicU32,
@@ -141,6 +142,7 @@ fn load_f32(a: &AtomicU32) -> f32 {
 pub struct Meters {
     pub in_peak_db: f32,
     pub out_peak_db: f32,
+    pub gr_gate_db: f32,
     pub gr_peak_db: f32,
     pub gr_warm_db: f32,
     pub gr_limiter_db: f32,
@@ -442,6 +444,7 @@ impl Engine {
                 store_max(&sh.peak_in, pin);
                 store_max(&sh.peak_out, pout);
                 let r = chain.reduction();
+                store_f32(&sh.gr_gate, r.gate);
                 store_f32(&sh.gr_peak, r.peak);
                 store_f32(&sh.gr_warm, r.warm);
                 store_f32(&sh.gr_lim, r.limiter);
@@ -767,6 +770,7 @@ impl Engine {
             store_max(&sh.peak_in, pin);
             store_max(&sh.peak_out, if raw { pin } else { pout });
             let r = chain.reduction();
+            store_f32(&sh.gr_gate, r.gate);
             store_f32(&sh.gr_peak, r.peak);
             store_f32(&sh.gr_warm, r.warm);
             store_f32(&sh.gr_lim, r.limiter);
@@ -816,6 +820,7 @@ impl Engine {
         Meters {
             in_peak_db: take(&s.peak_in),
             out_peak_db: take(&s.peak_out),
+            gr_gate_db: load_f32(&s.gr_gate),
             gr_peak_db: load_f32(&s.gr_peak),
             gr_warm_db: load_f32(&s.gr_warm),
             gr_limiter_db: load_f32(&s.gr_lim),

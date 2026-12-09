@@ -46,6 +46,29 @@ fn soft_over(over: f32, knee: f32) -> f32 {
 // Settings
 // ---------------------------------------------------------------------------
 
+/// Noise gate. It lets the sound through only while you speak, and turns the
+/// background down by `range_db` in the pauses.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct GateSettings {
+    pub enabled: bool,
+    /// The gate opens when the level goes above this.
+    pub threshold_db: f32,
+    /// How much the closed gate turns the sound down, in dB (positive).
+    pub range_db: f32,
+    pub attack_ms: f32,
+    /// How long the gate stays open after the level falls under the threshold.
+    pub hold_ms: f32,
+    pub release_ms: f32,
+}
+
+impl Default for GateSettings {
+    fn default() -> Self {
+        // Off by default: a threshold that is too high cuts quiet words.
+        Self { enabled: false, threshold_db: -50.0, range_db: 30.0, attack_ms: 1.0, hold_ms: 150.0, release_ms: 200.0 }
+    }
+}
+
 /// Fast peak compressor. Catches sudden loud peaks before the warm stage.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -149,6 +172,7 @@ pub struct ProcessingSettings {
     pub input_gain_db: f32,
     /// High-pass cutoff in Hz. 0 disables the filter.
     pub highpass_hz: f32,
+    pub gate: GateSettings,
     pub peak_compressor: PeakCompressorSettings,
     pub warm_compressor: WarmCompressorSettings,
     pub saturation: SaturationSettings,
@@ -167,6 +191,7 @@ impl Default for ProcessingSettings {
             preamp_enabled: true,
             input_gain_db: 0.0,
             highpass_hz: 80.0,
+            gate: Default::default(),
             peak_compressor: Default::default(),
             warm_compressor: Default::default(),
             saturation: Default::default(),
@@ -230,6 +255,88 @@ impl Biquad {
         self.z1 = self.b1 * x - self.a1 * y + self.z2;
         self.z2 = self.b2 * x - self.a2 * y;
         y
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Noise gate (peak detection with hysteresis and hold, gain smoothed in dB)
+// ---------------------------------------------------------------------------
+
+/// The gate closes this many dB under the threshold, so a level that hovers
+/// around the threshold does not make the gate flutter.
+const GATE_HYSTERESIS_DB: f32 = 6.0;
+
+#[derive(Debug, Clone)]
+pub struct Gate {
+    open_lin: f32,
+    close_lin: f32,
+    floor_db: f32,
+    det_rel: f32,
+    att: f32,
+    rel: f32,
+    hold: u32,
+    env: f32,
+    hold_left: u32,
+    open: bool,
+    gain_db: f32,
+}
+
+impl Gate {
+    pub fn new(s: &GateSettings, sample_rate: f32) -> Self {
+        let mut g = Self {
+            open_lin: 0.0,
+            close_lin: 0.0,
+            floor_db: 0.0,
+            // 30 ms: slow enough that the level does not dip between the waves of a
+            // low voice (a 100 Hz voice has 10 ms between peaks).
+            det_rel: time_coef(30.0, sample_rate),
+            att: 0.0,
+            rel: 0.0,
+            hold: 0,
+            env: 0.0,
+            hold_left: 0,
+            open: false,
+            gain_db: 0.0,
+        };
+        g.update(s, sample_rate);
+        // Start closed, so the first breath of noise is not let through.
+        g.gain_db = g.floor_db;
+        g
+    }
+
+    /// Change the settings live and keep the gate state.
+    pub fn update(&mut self, s: &GateSettings, sample_rate: f32) {
+        self.open_lin = db_to_lin(s.threshold_db);
+        self.close_lin = db_to_lin(s.threshold_db - GATE_HYSTERESIS_DB);
+        self.floor_db = -s.range_db.abs();
+        self.att = time_coef(s.attack_ms, sample_rate);
+        self.rel = time_coef(s.release_ms, sample_rate);
+        self.hold = (s.hold_ms.max(0.0) * sample_rate / 1000.0) as u32;
+    }
+
+    #[inline]
+    pub fn process(&mut self, x: f32) -> f32 {
+        // Peak follower: rises at once, falls in about 30 ms.
+        let a = x.abs();
+        self.env = if a > self.env { a } else { self.det_rel * self.env };
+        if self.env > self.open_lin {
+            self.open = true;
+            self.hold_left = self.hold;
+        } else if self.env < self.close_lin {
+            if self.hold_left > 0 {
+                self.hold_left -= 1;
+            } else {
+                self.open = false;
+            }
+        }
+        let (target, coef) = if self.open { (0.0, self.att) } else { (self.floor_db, self.rel) };
+        self.gain_db = coef * self.gain_db + (1.0 - coef) * target;
+        x * db_to_lin(self.gain_db)
+    }
+
+    /// How much the gate turns the sound down now, in dB (<= 0).
+    pub fn reduction_db(&self) -> f32 {
+        self.gain_db
     }
 }
 
@@ -463,6 +570,7 @@ impl Limiter {
 /// Gain reduction of each stage in dB (<= 0), for meters.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Reduction {
+    pub gate: f32,
     pub peak: f32,
     pub warm: f32,
     pub limiter: f32,
@@ -483,6 +591,7 @@ pub struct Chain {
     out_gain: f32,
     out_now: f32,
     hpf: Biquad,
+    gate: Option<Gate>,
     peak: Option<PeakCompressor>,
     warm: Option<WarmCompressor>,
     sat: Option<Saturation>,
@@ -500,6 +609,7 @@ impl Chain {
             out_gain: out_vol(s),
             out_now: out_vol(s),
             hpf: Biquad::highpass(if s.preamp_enabled { s.highpass_hz } else { 0.0 }, sample_rate),
+            gate: s.gate.enabled.then(|| Gate::new(&s.gate, sample_rate)),
             peak: s.peak_compressor.enabled.then(|| PeakCompressor::new(&s.peak_compressor, sample_rate)),
             warm: s.warm_compressor.enabled.then(|| WarmCompressor::new(&s.warm_compressor, sample_rate)),
             sat: s.saturation.enabled.then(|| Saturation::new(&s.saturation, sample_rate)),
@@ -521,6 +631,7 @@ impl Chain {
                 (false, _) => *slot = None,
             }
         }
+        upd(&mut self.gate, s.gate.enabled, || Gate::new(&s.gate, sr), |c| c.update(&s.gate, sr));
         upd(&mut self.peak, s.peak_compressor.enabled, || PeakCompressor::new(&s.peak_compressor, sr), |c| c.update(&s.peak_compressor, sr));
         upd(&mut self.warm, s.warm_compressor.enabled, || WarmCompressor::new(&s.warm_compressor, sr), |c| c.update(&s.warm_compressor, sr));
         upd(&mut self.sat, s.saturation.enabled, || Saturation::new(&s.saturation, sr), |c| c.update(&s.saturation, sr));
@@ -531,6 +642,9 @@ impl Chain {
     pub fn process(&mut self, x: f32) -> f32 {
         self.gain_now = self.gain_coef * self.gain_now + (1.0 - self.gain_coef) * self.input_gain;
         let mut y = self.hpf.process(x * self.gain_now);
+        if let Some(g) = &mut self.gate {
+            y = g.process(y);
+        }
         if let Some(c) = &mut self.peak {
             y = c.process(y);
         }
@@ -549,6 +663,7 @@ impl Chain {
 
     pub fn reduction(&self) -> Reduction {
         Reduction {
+            gate: self.gate.as_ref().map_or(0.0, |g| g.reduction_db()),
             peak: self.peak.as_ref().map_or(0.0, |c| c.reduction_db()),
             warm: self.warm.as_ref().map_or(0.0, |c| c.reduction_db()),
             limiter: self.lim.as_ref().map_or(0.0, |l| l.reduction_db()),
@@ -724,6 +839,40 @@ mod tests {
         assert!((lin_to_db(half) - lin_to_db(full) + 6.0).abs() < 0.1, "{} vs {}", half, full);
         s.output_volume_db = 12.0; // a hand-edited config cannot boost past the ceiling
         assert!(run(&s) <= db_to_lin(s.limiter.ceiling_db) + 1e-6);
+    }
+
+    #[test]
+    fn gate_passes_speech_and_turns_down_the_pauses() {
+        let s = GateSettings { enabled: true, threshold_db: -40.0, range_db: 30.0, attack_ms: 1.0, hold_ms: 100.0, release_ms: 100.0 };
+        let mut g = Gate::new(&s, SR);
+        // 0.5 s of "speech" at -20 dBFS, then 1 s of background noise at -60 dBFS.
+        let speech = sine(100.0, 0.1, 0.5);
+        let noise = sine(3000.0, 0.001, 1.0);
+        let out_s: Vec<f32> = speech.iter().map(|&x| g.process(x)).collect();
+        let out_n: Vec<f32> = noise.iter().map(|&x| g.process(x)).collect();
+        // Speech passes almost unchanged once the gate has opened.
+        assert!((peak(&out_s[2400..]) - 0.1).abs() < 0.002, "speech {}", peak(&out_s[2400..]));
+        // After hold + release, the noise is about 30 dB lower.
+        let tail = peak(&out_n[(SR * 0.6) as usize..]);
+        assert!((lin_to_db(tail) - (-90.0)).abs() < 1.5, "noise at {} dBFS", lin_to_db(tail));
+        // The hold keeps the gate open right after the speech.
+        assert!(peak(&out_n[..(SR * 0.05) as usize]) > 0.0009);
+    }
+
+    #[test]
+    fn gate_does_not_flutter_around_the_threshold() {
+        let s = GateSettings { enabled: true, threshold_db: -40.0, range_db: 40.0, attack_ms: 1.0, hold_ms: 0.0, release_ms: 50.0 };
+        let mut g = Gate::new(&s, SR);
+        // Open it, then sit 3 dB under the threshold: inside the hysteresis.
+        for x in sine(200.0, 0.1, 0.2) {
+            g.process(x);
+        }
+        let mut min_db = 0.0f32;
+        for x in sine(100.0, db_to_lin(-43.0), 1.0) {
+            g.process(x);
+            min_db = min_db.min(g.reduction_db());
+        }
+        assert!(min_db > -0.5, "gate closed to {min_db} dB");
     }
 
     #[test]

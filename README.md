@@ -94,7 +94,7 @@ Build from source if you want to change the code. The install script builds the 
 
 A build from source goes to `~/Applications/Live Audio Rack.app`. To update, run `git pull` and the install script again. To uninstall, run `./scripts/uninstall.sh`.
 
-## The rack has eight units, from your microphone at the top to the call at the bottom
+## The rack has nine units, from your microphone at the top to the call at the bottom
 
 The sound goes through the units from top to bottom. MA-1 shows what comes in. OUT-1 shows what goes to the call.
 
@@ -140,6 +140,23 @@ To use the sampler, press REC, say a few sentences and press STOP. Then press PL
 |---|---|
 | GAIN | Gain sets the level before all processing, from −12 to +24 dB. Turn it up if the INPUT level is low. |
 | HIGH-PASS | The filter removes sound below this frequency, from 20 to 300 Hz. It removes desk knocks, hum and breath noise. 80 to 100 Hz suits most voices. |
+
+### GATE-1 Noise Gate turns the background down while you do not speak
+
+The gate lets the sound through only when your voice is louder than the threshold. In the pauses it turns the sound down, so the call does not hear the keyboard, a fan or the room. The gate is off when you install the app. Turn it on with its ON / BYPASS switch.
+
+The gate comes right after PRE-1, before the compressors. The compressors make quiet sounds louder, so the gate must see the level before them.
+
+| Control | What it does |
+|---|---|
+| THRESHOLD | The gate opens when the level is above this value, from −80 to −10 dB. Set it above the level of your background and below your quietest words. The gate closes only 6 dB under the threshold, so a level near the threshold does not make it flutter. |
+| RANGE | Range sets how much the closed gate turns the sound down, from 0 to 60 dB. 20 to 30 dB sounds natural. A very high value makes the pauses fully silent, and the call can sound cut off. |
+| ATTACK | Attack sets how fast the gate opens, from 0.1 to 20 ms. A fast attack keeps the start of each word. |
+| HOLD | Hold keeps the gate open for this time after the voice stops, from 0 to 500 ms. It keeps the gate open in short pauses between words. |
+| RELEASE | Release sets how slowly the gate closes after the hold, from 20 to 1000 ms. A slow release makes the ends of words fade naturally. |
+| OPEN / CLOSED light | The green light is on while the gate is open. GR shows how many dB the gate turns the sound down now. |
+
+To set the gate, turn it on and be silent. Turn THRESHOLD up until the light goes off. Then speak quietly and check that the light comes on at every word. A gate does not remove a sound that is as loud as your voice, for example a person who speaks near you.
 
 ### PK-76 Peak Compressor catches sudden loud sounds
 

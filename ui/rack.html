@@ -6,7 +6,9 @@
 <style>
 :root{--cond:'Avenir Next Condensed','DIN Condensed','Helvetica Neue',sans-serif;--mono:'SF Mono',Menlo,monospace}
 html,body{margin:0;background:#17140f;overflow-x:hidden;-webkit-user-select:none;user-select:none;cursor:default}
-#rack{width:1280px;box-sizing:border-box;padding:28px 40px 32px;transform-origin:0 0;background:linear-gradient(90deg,#2c1a10 0,#4b2e1c 14px,#2c1a10 28px,#17140f 28px,#17140f calc(100% - 28px),#2c1a10 calc(100% - 28px),#4b2e1c calc(100% - 14px),#2c1a10 100%);font-family:var(--cond);display:flex;flex-direction:column;gap:12px;color:#e9dfc8}
+/* Absolute: the scaled rack must not keep its unscaled height in the page flow,
+   or the page gets empty space under the rack when it is scaled down. */
+#rack{position:absolute;top:0;left:0;width:1280px;box-sizing:border-box;padding:28px 40px 32px;transform-origin:0 0;background:linear-gradient(90deg,#2c1a10 0,#4b2e1c 14px,#2c1a10 28px,#17140f 28px,#17140f calc(100% - 28px),#2c1a10 calc(100% - 28px),#4b2e1c calc(100% - 14px),#2c1a10 100%);font-family:var(--cond);display:flex;flex-direction:column;gap:12px;color:#e9dfc8}
 .unit{display:flex;align-items:center;gap:28px;padding:18px;min-height:128px;box-sizing:border-box;border-radius:4px;box-shadow:0 10px 24px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.12)}
 .screws{display:flex;flex-direction:column;justify-content:space-between;align-self:stretch;margin:2px 0}
 .screw{width:13px;height:13px;border-radius:50%;background:linear-gradient(45deg,transparent 44%,#3b3731 44% 56%,transparent 56%),radial-gradient(circle at 40% 35%,#e2ddd0,#6b675f)}
@@ -118,6 +120,18 @@ body.mouse .knob:focus-visible{outline:none}
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 </section>
 
+<section class="unit" style="background:linear-gradient(180deg,#24403d,#17302d);color:#e6efe9" data-unit="gate">
+<div class="screws"><div class="screw"></div><div class="screw"></div></div>
+<div class="name"><div class="model" style="color:#9fe0c8">GATE-1</div><div class="lbl" style="margin-top:8px;color:#bcd3c8">NOISE GATE<br>OPENS WHEN YOU SPEAK</div></div>
+<div class="knobs" style="gap:40px" data-knobs="gThr:84:black gRange:64:black gAtk:56:black gHold:56:black gRel:56:black"></div>
+<div style="display:flex;flex-direction:column;align-items:center;gap:10px;min-width:84px">
+<div style="display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:3px;background:#0b1514"><span class="led" id="gateLed"></span><span class="lbl" id="gateTxt" style="color:#bcd3c8">CLOSED</span></div>
+<div class="lbl" style="color:#bcd3c8" id="grGate">GR 0.0 dB</div>
+</div>
+<button class="bypass"><span class="led"></span><span class="lbl"></span></button>
+<div class="screws"><div class="screw"></div><div class="screw"></div></div>
+</section>
+
 <section class="unit" style="background:linear-gradient(180deg,#1f1f20,#0f0f10);color:#e8e6e1" data-unit="peak">
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 <div class="name"><div class="model" style="color:#d8d9db">PK-76</div><div class="lbl" style="margin-top:8px;color:#a9abad">PEAK COMPRESSOR · FAST</div></div>
@@ -183,6 +197,11 @@ body.mouse .knob:focus-visible{outline:none}
 const P = {
   gain:  {path:'input_gain_db',min:-12,max:24,def:0,u:' dB',d:1,l:'GAIN'},
   hpf:   {path:'highpass_hz',min:20,max:300,def:80,log:1,u:' Hz',d:0,l:'HIGH-PASS'},
+  gThr:  {path:'gate.threshold_db',min:-80,max:-10,def:-50,u:' dB',d:1,l:'THRESHOLD'},
+  gRange:{path:'gate.range_db',min:0,max:60,def:30,u:' dB',d:0,l:'RANGE'},
+  gAtk:  {path:'gate.attack_ms',min:0.1,max:20,def:1,log:1,u:' ms',d:1,l:'ATTACK'},
+  gHold: {path:'gate.hold_ms',min:0,max:500,def:150,u:' ms',d:0,l:'HOLD'},
+  gRel:  {path:'gate.release_ms',min:20,max:1000,def:200,log:1,u:' ms',d:0,l:'RELEASE'},
   pThr:  {path:'peak_compressor.threshold_db',min:-30,max:0,def:-12,u:' dB',d:1,l:'THRESHOLD'},
   pRatio:{path:'peak_compressor.ratio',min:2,max:20,def:8,log:1,u:':1',d:1,l:'RATIO'},
   pAtk:  {path:'peak_compressor.attack_ms',min:0.1,max:5,def:0.3,log:1,u:' ms',d:1,l:'ATTACK'},
@@ -200,7 +219,7 @@ const P = {
   lRel:  {path:'limiter.release_ms',min:10,max:300,def:60,log:1,u:' ms',d:0,l:'RELEASE'},
   vol:   {path:'output_volume_db',min:-30,max:0,def:0,u:' dB',d:1,l:'VOLUME'}
 };
-const UNIT_PATH = {input:'preamp_enabled',peak:'peak_compressor.enabled',warm:'warm_compressor.enabled',sat:'saturation.enabled',lim:'limiter.enabled'};
+const UNIT_PATH = {input:'preamp_enabled',gate:'gate.enabled',peak:'peak_compressor.enabled',warm:'warm_compressor.enabled',sat:'saturation.enabled',lim:'limiter.enabled'};
 
 let S = null; // ProcessingSettings mirror
 const send = m => window.ipc && window.ipc.postMessage(JSON.stringify(m));
@@ -311,9 +330,10 @@ function leds(el,steps,cols){ el.innerHTML=steps.map(()=>'<span class="led"></sp
 const ledP=leds(document.getElementById('ledsPeak'),[1,2,3,4,6,8,10,12,16,20],['#7bd35a','#7bd35a','#7bd35a','#7bd35a','#e9d33c','#e9d33c','#e9d33c','#f08a24','#f08a24','#e2382b']);
 const ledL=leds(document.getElementById('ledsLim'),[0.5,1,2,3,4,6],['#7bd35a','#7bd35a','#e9d33c','#e9d33c','#f08a24','#e2382b']);
 const tubes=[...document.querySelectorAll('.tube')];
+const gateLed=document.getElementById('gateLed'), gateTxt=document.getElementById('gateTxt'), grGate=document.getElementById('grGate');
 
 // Ballistics: VU needles integrate (~300 ms), GR readouts follow quickly.
-const B={in:-60,out:-60,grP:0,grW:0,grL:0};
+const B={in:-60,out:-60,grG:0,grP:0,grW:0,grL:0};
 function step(cur,target,up,down){ return cur+(target-cur)*(target>cur?up:down); }
 
 // ---- transport ----
@@ -469,11 +489,17 @@ window.LA = {
     else { expect=null; drawSampler(sp); }
     // Peak ballistics: the needle reaches a peak at once and falls back slowly.
     B.in=step(B.in,m.in,1,0.08); B.out=step(B.out,m.out,1,0.08);
+    B.grG=step(B.grG,-(m.grG||0),0.8,0.3);
     B.grP=step(B.grP,-m.grP,0.7,0.2); B.grW=step(B.grW,-m.grW,0.4,0.15); B.grL=step(B.grL,-m.grL,0.8,0.2);
     nIn.style.transform=`rotate(${dbDeg(B.in)}deg)`;
     nOut.style.transform=`rotate(${dbDeg(B.out)}deg)`;
     nGr.style.transform=`rotate(${vuDeg(-B.grW)}deg)`;
     grWarmLbl.textContent='GR '+B.grW.toFixed(1)+' dB';
+    // The gate counts as open while it turns the sound down by less than 3 dB.
+    const gOn=S&&S.gate&&S.gate.enabled, gOpen=gOn&&B.grG<3;
+    gateLed.style.background=gOpen?'radial-gradient(circle at 40% 35%,#c6ff9a,#4fbf2a 60%,#1d5a0a)':'';
+    setText(gateTxt,!gOn?'OFF':gOpen?'OPEN':'CLOSED');
+    setText(grGate,'GR '+(gOn?B.grG:0).toFixed(1)+' dB');
     document.getElementById('grPeak').textContent='GR '+B.grP.toFixed(1)+' dB';
     document.getElementById('grLim').textContent='GR '+B.grL.toFixed(1)+' dB';
     ledP.forEach(l=>l.e.style.background=B.grP>=l.t?l.c:'');
