@@ -105,7 +105,7 @@ body.mouse .knob:focus-visible{outline:none}
 <div style="display:flex;gap:10px;align-items:center">
 <button class="btn key" id="sRec" style="flex-direction:column;justify-content:center;gap:6px;width:76px;height:72px;padding:0;align-items:center"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="#e2382b"/></svg><span class="lbl">REC</span></button>
 <button class="btn key" id="sPlay" style="flex-direction:column;justify-content:center;gap:6px;width:76px;height:72px;padding:0;align-items:center"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" id="sPlayIcon"><path d="M3 1.5 14 8 3 14.5Z" fill="#7bd35a"/></svg><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" id="sStopIcon" style="display:none"><rect x="2" y="2" width="12" height="12" fill="#e9dfc8"/></svg><span class="lbl" id="sPlayTxt">PLAY</span></button>
-<button class="btn key" id="sAB" aria-pressed="false" style="flex-direction:column;justify-content:center;gap:6px;width:96px;height:72px;padding:0;align-items:center"><span class="lbl" style="font-size:11px;color:#a59a85">LISTEN TO</span><span class="lbl" id="sABTxt" style="color:#f0b75a">PROCESSED</span></button>
+<button class="btn key" id="sAB" aria-pressed="false" style="flex-direction:column;justify-content:center;gap:6px;width:112px;height:72px;padding:0;align-items:center"><span class="lbl" style="font-size:11px;color:#a59a85">LISTENING TO</span><span class="lbl" id="sABTxt" style="color:#f0b75a">PROCESSED</span></button>
 </div>
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 </section>
@@ -342,7 +342,8 @@ function sampClick(t,on,state){ expect=state; expectUntil=performance.now()+400;
 sRec.addEventListener('click',()=>{ const on=samp.state!=='recording'; sampClick('sample_rec',on,on?'recording':'ready'); });
 sPlay.addEventListener('click',()=>{ if(samp.state==='empty') return; const on=samp.state!=='playing'; sampClick('sample_play',on,on?'playing':'ready'); });
 sAB.addEventListener('click',()=>{ sampRaw=!sampRaw; send({t:'sample_ab',raw:sampRaw}); drawAB(); });
-function drawAB(){ sAB.setAttribute('aria-pressed',sampRaw); const t=document.getElementById('sABTxt'); t.textContent=sampRaw?'RAW':'PROCESSED'; t.style.color=sampRaw?'#e9dfc8':'#f0b75a'; }
+function drawAB(){ sAB.setAttribute('aria-pressed',sampRaw); sAB.setAttribute('aria-label','Listening to '+(sampRaw?'raw':'processed')+' audio. Click to switch.'); const t=document.getElementById('sABTxt'); t.textContent=sampRaw?'RAW':'PROCESSED'; t.style.color=sampRaw?'#e9dfc8':'#f0b75a'; }
+drawAB();
 
 // Waveform of the finished sample, and of the sample while it records.
 let peaks=[], live=[];
