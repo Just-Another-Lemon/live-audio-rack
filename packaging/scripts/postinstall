@@ -1,0 +1,10 @@
+#!/bin/sh
+# Restart the macOS audio service so that it loads the driver, then start the app
+# for the user who runs the installer.
+killall coreaudiod 2>/dev/null || true
+sleep 2
+USER_NAME=$(stat -f%Su /dev/console)
+if [ -n "$USER_NAME" ] && [ "$USER_NAME" != "root" ]; then
+    launchctl asuser "$(id -u "$USER_NAME")" sudo -u "$USER_NAME" open "/Applications/Live Audio Rack.app" || true
+fi
+exit 0

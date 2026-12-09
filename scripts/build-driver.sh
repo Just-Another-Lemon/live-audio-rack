@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds dist/LiveAudioRack.driver (universal arm64 + x86_64) and signs it ad hoc.
+# Builds dist/LiveAudioRack.driver (universal arm64 + x86_64) and signs it.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -14,5 +14,10 @@ clang -bundle -O2 -Wall -Wextra -Werror \
     -framework CoreFoundation -framework CoreAudio \
     -o "$OUT/Contents/MacOS/LiveAudioRackDriver" driver/LiveAudioRackDriver.c
 
-codesign --force --sign - "$OUT"
+# SIGN_IDENTITY: a "Developer ID Application: ..." identity; empty = ad hoc signing.
+if [ -n "${SIGN_IDENTITY:-}" ]; then
+    codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$OUT"
+else
+    codesign --force --sign - "$OUT"
+fi
 echo "built $OUT"

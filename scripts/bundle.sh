@@ -1,13 +1,30 @@
 #!/bin/zsh
-# Builds "Live Audio Rack.app" (menu bar app) into dist/. Use --install to copy it to ~/Applications.
+# Builds "Live Audio Rack.app" (menu bar app) into dist/.
+#   --install      also copy it to ~/Applications
+#   UNIVERSAL=1    build one binary for Apple Silicon and Intel
+#   SIGN_IDENTITY  a "Developer ID Application: ..." identity; empty = ad hoc signing
 set -euo pipefail
 cd "$(dirname "$0")/.."
-cargo build --release
+
+BINS=(live-audio-menubar live-audio)
+if [[ "${UNIVERSAL:-}" == 1 ]]; then
+  for t in aarch64-apple-darwin x86_64-apple-darwin; do
+    MACOSX_DEPLOYMENT_TARGET=13.0 cargo build --release --target $t
+  done
+  mkdir -p target/universal
+  for b in $BINS; do
+    lipo -create -output target/universal/$b target/aarch64-apple-darwin/release/$b target/x86_64-apple-darwin/release/$b
+  done
+  BIN_DIR=target/universal
+else
+  cargo build --release
+  BIN_DIR=target/release
+fi
+
 APP="dist/Live Audio Rack.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp target/release/live-audio-menubar "$APP/Contents/MacOS/live-audio-menubar"
-cp target/release/live-audio "$APP/Contents/MacOS/live-audio"
+for b in $BINS; do cp "$BIN_DIR/$b" "$APP/Contents/MacOS/$b"; done
 VERSION=$(grep '^version' Cargo.toml | head -1 | cut -d'"' -f2)
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -16,7 +33,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <dict>
   <key>CFBundleName</key><string>Live Audio Rack</string>
   <key>CFBundleDisplayName</key><string>Live Audio Rack</string>
-  <key>CFBundleIdentifier</key><string>local.live-audio-tools.menubar</string>
+  <key>CFBundleIdentifier</key><string>fi.liveaudiorack.app</string>
   <key>CFBundleExecutable</key><string>live-audio-menubar</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
@@ -27,8 +44,19 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
-codesign --force --deep --sign - "$APP"
+
+if [[ -n "${SIGN_IDENTITY:-}" ]]; then
+  # Hardened runtime and a secure timestamp are required for notarization.
+  # Sign the inner tool first, then the bundle with its main executable.
+  OPTS=(--force --options runtime --timestamp --entitlements packaging/entitlements.plist --sign "$SIGN_IDENTITY")
+  codesign $OPTS "$APP/Contents/MacOS/live-audio"
+  codesign $OPTS "$APP"
+else
+  codesign --force --deep --sign - "$APP"
+fi
+codesign --verify --strict "$APP"
 echo "Built $APP"
+
 if [[ "${1:-}" == "--install" ]]; then
   mkdir -p ~/Applications
   rm -rf ~/Applications/"Live Audio Rack.app" ~/Applications/"Live Audio.app" # the second one is the old name

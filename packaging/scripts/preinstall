@@ -1,0 +1,6 @@
+#!/bin/sh
+# Quit a running copy, so the new version starts clean after the install.
+pkill -f "Live Audio Rack.app/Contents/MacOS/live-audio-menubar" 2>/dev/null || true
+# Drivers with an older name.
+rm -rf /Library/Audio/Plug-Ins/HAL/LiveAudio.driver
+exit 0

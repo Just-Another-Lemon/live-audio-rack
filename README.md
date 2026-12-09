@@ -36,72 +36,63 @@ Live Audio Rack takes its input from any input device that macOS shows in **Syst
 
 You select the device and the input channel in the rack. The app accepts any sample rate, for example 16, 44.1, 48, 96 or 192 kHz, and converts it to the 48 kHz of the "Live Audio Rack" microphone. It also follows the small clock difference between two devices, so the sound stays clean in a long call. The sampler plays to any headphones or speakers.
 
-## Anyone with a Mac can install it, but you build it from source
+## Install Live Audio Rack with the installer
 
-There is no ready-made download yet. The install script builds the app and the driver on your own Mac. This takes one command and a few minutes. You need the Terminal app, but you do not need to know how to program.
+The installer is signed by the developer and checked by Apple, so macOS opens it without warnings. It works on Apple Silicon and Intel Macs with macOS 13 Ventura or newer.
 
-### Check the requirements first
+1. Download `LiveAudioRack-<version>.pkg` from the [latest release](https://github.com/Just-Another-Lemon/live-audio-rack/releases/latest).
+2. Open the downloaded file and follow the steps. The installer asks for your Mac password, because the audio driver goes into a system folder. Do not install during a call: all Mac audio stops for a few seconds at the end.
+3. Live Audio Rack starts by itself. Allow microphone access when macOS asks.
+4. In the rack window, select your microphone under the **INPUT** meter. If you use an audio interface, also select the channel that your microphone is connected to.
+5. In Google Meet, Zoom or another app, select the microphone **Live Audio Rack**.
+
+The installer puts two things on your Mac:
+
+| Item | Location |
+|---|---|
+| The app | `/Applications/Live Audio Rack.app` |
+| The audio driver that creates the "Live Audio Rack" microphone | `/Library/Audio/Plug-Ins/HAL/LiveAudioRack.driver` |
+
+A microphone icon in the menu bar shows that the app runs.
+
+### Update to a new version
+
+Download the new installer from the [latest release](https://github.com/Just-Another-Lemon/live-audio-rack/releases/latest) and open it. It replaces the old version and keeps your settings.
+
+### Uninstall Live Audio Rack
+
+Quit Live Audio Rack from its menu bar icon. Then paste this command into Terminal. It removes the app and the driver and asks for your password. All Mac audio stops for a few seconds.
+
+```bash
+sudo rm -rf "/Applications/Live Audio Rack.app" /Library/Audio/Plug-Ins/HAL/LiveAudioRack.driver && sudo killall coreaudiod
+```
+
+Your settings and recordings stay. To also remove them, delete the folder `~/.config/live-audio` and the recordings in `~/Music/Live Audio Rack`.
+
+## You can also build Live Audio Rack from source
+
+Build from source if you want to change the code. The install script builds the app and the driver on your Mac and installs them. You need these tools:
 
 | Requirement | Why it is needed |
 |---|---|
-| macOS 13 Ventura or newer | The app uses macOS audio and window features from macOS 13. |
-| Apple Silicon or Intel Mac | Both work. |
 | Xcode Command Line Tools | They contain the compiler that builds the driver. Install them with `xcode-select --install`. |
 | Rust | Rust builds the app. Install it from [rustup.rs](https://rustup.rs). |
-| An administrator password | The driver goes to `/Library/Audio/Plug-Ins/HAL`, which needs admin rights. |
 | About 2 GB of free disk space | Rust and the build files need this space. The number is an estimate. |
 
-### Install Live Audio Rack with one command
-
-1. Install the Xcode Command Line Tools if you do not have them. A window opens. Click **Install** and wait.
-
-   ```bash
-   xcode-select --install
-   ```
-
-2. Install Rust if you do not have it. Accept the default choices. Then open a new Terminal window.
-
-   ```bash
-   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-   ```
-
-3. Download Live Audio Rack and go to its folder.
+1. Download the code and go to its folder.
 
    ```bash
    git clone https://github.com/Just-Another-Lemon/live-audio-rack.git
    cd live-audio-rack
    ```
 
-4. Run the install script. Do not do this during a call: all Mac audio stops for a few seconds when the driver installs. The script asks for your password.
+2. Run the install script. It asks for your password, and all Mac audio stops for a few seconds when the driver installs.
 
    ```bash
    ./scripts/install.sh
    ```
 
-5. The app starts by itself. Allow microphone access when macOS asks.
-6. In the rack window, select your microphone under the **INPUT** meter. If you use an audio interface, also select the channel that your microphone is connected to.
-7. In Google Meet, Zoom or another app, select the microphone **Live Audio Rack**.
-
-The app is now in `~/Applications/Live Audio Rack.app`. A microphone icon in the menu bar shows that it runs.
-
-### Update to a new version
-
-Close Live Audio Rack from its menu bar icon. Then download the changes and run the install script again.
-
-```bash
-git pull
-./scripts/install.sh
-```
-
-### Uninstall Live Audio Rack
-
-The uninstall script removes the app and the driver. Your settings and recordings stay. All Mac audio stops for a few seconds.
-
-```bash
-./scripts/uninstall.sh
-```
-
-To also remove the settings, delete the folder `~/.config/live-audio`. Recordings are in `~/Music/Live Audio Rack`.
+A build from source goes to `~/Applications/Live Audio Rack.app`. To update, run `git pull` and the install script again. To uninstall, run `./scripts/uninstall.sh`.
 
 ## The rack has eight units, from your microphone at the top to the call at the bottom
 
@@ -238,7 +229,7 @@ The knob values are under `[processing]`. When the app saves the file, comments 
 
 ## A command line tool is included for scripts and tests
 
-The install builds a command line tool too. It is inside the app: `~/Applications/Live Audio Rack.app/Contents/MacOS/live-audio`.
+A command line tool is inside the app: `/Applications/Live Audio Rack.app/Contents/MacOS/live-audio`.
 
 ```bash
 live-audio list                        # show the audio devices
@@ -256,12 +247,12 @@ live-audio config show                 # show the settings in use
 
 | Problem | What to do |
 |---|---|
-| The "Live Audio Rack" microphone does not show in the call app. | Restart the call app. If it still does not show, run `./scripts/install.sh` again. |
-| The rack shows the error "the Live Audio Rack driver is not installed". | Run `./scripts/install.sh` again. The driver step needs your password. |
+| The "Live Audio Rack" microphone does not show in the call app. | Restart the call app. If it still does not show, open the installer again. |
+| The rack shows the error "the Live Audio Rack driver is not installed". | Open the installer again. It installs the driver. |
 | The INPUT meter does not move. | Select the correct microphone and channel under the INPUT meter. Check that the app has microphone access in **System Settings → Privacy & Security → Microphone**. |
 | You unplugged and plugged in an audio interface. | Select **Reload Settings** in the menu bar. |
 | The call hears clicks. | Raise `devices.latency_ms` to 20 in the settings file and select **Reload Settings**. |
-| Mac audio stops working after the install. | Run `./scripts/uninstall.sh`. Then report the problem as a GitHub issue and add the log. |
+| Mac audio stops working after the install. | Uninstall Live Audio Rack with the command in "Uninstall Live Audio Rack". Then report the problem as a GitHub issue and add the log. |
 
 ## How it works
 
@@ -276,7 +267,6 @@ live-audio config show                 # show the settings in use
 
 - Call apps have their own noise suppression and level control. They can change the processed voice a little. In Google Meet and Zoom you can turn these off in the audio settings.
 - The app processes one input channel and sends mono audio. A stereo microphone is used as one channel.
-- The driver is signed only for your own Mac (ad hoc signing). This is why you build it yourself instead of downloading it.
 
 ## Develop and test
 
@@ -286,6 +276,14 @@ cargo run --release --example driver_loopback      # check the installed driver 
 ./scripts/build-driver.sh && sudo ./scripts/install-driver.sh   # rebuild only the driver
 ./scripts/bundle.sh --install                      # rebuild only the app
 ```
+
+### Release a new version
+
+1. Change `version` in `Cargo.toml`, for example to `0.2.0`, and commit the change.
+2. Tag the commit and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
+3. The GitHub Actions workflow `Release` builds the installer for Apple Silicon and Intel, signs it with the Developer ID certificates, has Apple notarize it, and attaches it to the release.
+
+To build an unsigned test installer on your own Mac, run `./scripts/make-pkg.sh`. The script lists the variables that a signed build needs.
 
 Bug reports and pull requests are welcome.
 
