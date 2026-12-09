@@ -3,7 +3,7 @@
 
 use live_audio::config::Config;
 use live_audio::dsp::ProcessingSettings;
-use live_audio::engine::{Engine, Meters};
+use live_audio::engine::{Engine, Meters, SamplerState};
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -34,13 +34,16 @@ enum UserEvent {
 }
 
 #[derive(serde::Deserialize)]
-#[serde(tag = "t", rename_all = "lowercase")]
+#[serde(tag = "t", rename_all = "snake_case")]
 enum UiMsg {
     Ready,
     Set { settings: ProcessingSettings },
     Rec,
     Bypass { on: bool },
     Folder,
+    SampleRec,
+    SamplePlay,
+    SampleAb { raw: bool },
 }
 
 struct Ui {
@@ -292,8 +295,16 @@ impl App {
         self.eval(&format!("LA.init({msg})"));
     }
 
+    fn send_wave(&self) {
+        if let Some(e) = &self.engine {
+            let peaks: Vec<f32> = e.sample_waveform(600).iter().map(|p| (p * 1000.0).round() / 1000.0).collect();
+            self.eval(&format!("LA.wave({})", serde_json::json!(peaks)));
+        }
+    }
+
     fn send_meters(&self, m: &Meters, rec: Option<f64>) {
         let msg = serde_json::json!({
+            "sampler": self.engine.as_ref().map(|e| e.sampler_state()),
             "in": m.in_peak_db.max(-90.0),
             "out": m.out_peak_db.max(-90.0),
             "grP": m.gr_peak_db,
@@ -320,6 +331,7 @@ impl App {
                 }
                 log("rack ui ready");
                 self.send_init();
+                self.send_wave();
             }
             UiMsg::Set { settings } => {
                 if let Some(e) = &mut self.engine {
@@ -338,6 +350,46 @@ impl App {
                 }
             }
             UiMsg::Folder => self.open_folder(),
+            UiMsg::SampleRec => {
+                let Some(e) = &mut self.engine else { return };
+                if matches!(e.sampler_state(), SamplerState::Recording { .. }) {
+                    let secs = e.stop_sample();
+                    log(format!("sample recorded: {secs:.1} s"));
+                    self.send_wave();
+                } else {
+                    e.start_sample();
+                    log("sample recording started");
+                    self.eval("LA.wave([])");
+                }
+            }
+            UiMsg::SamplePlay => {
+                let Some(e) = &mut self.engine else { return };
+                if e.is_playing() {
+                    e.stop_play();
+                    log("sample playback stopped");
+                } else {
+                    let was_recording = matches!(e.sampler_state(), SamplerState::Recording { .. });
+                    match e.play() {
+                        Ok(()) => {
+                            log(format!("sample playback started: {:?}", e.sampler_state()));
+                            self.eval("LA.error('')");
+                        }
+                        Err(err) => {
+                            log(format!("sample playback failed: {err:#}"));
+                            let msg = serde_json::json!(format!("Sample playback failed: {err:#}"));
+                            self.eval(&format!("LA.error({msg})"));
+                        }
+                    }
+                    if was_recording {
+                        self.send_wave();
+                    }
+                }
+            }
+            UiMsg::SampleAb { raw } => {
+                if let Some(e) = &self.engine {
+                    e.set_play_raw(raw);
+                }
+            }
         }
     }
 
@@ -413,6 +465,12 @@ impl App {
     fn tick(&mut self) {
         if self.save_due.is_some_and(|t| Instant::now() >= t) {
             self.flush_save();
+        }
+        if let Some(e) = &mut self.engine {
+            if e.pump_sample() {
+                log("sample reached the maximum length");
+                self.send_wave();
+            }
         }
         let Some(e) = &self.engine else { return };
         let m = e.meters();

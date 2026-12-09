@@ -10,7 +10,7 @@ use crate::dsp::{Chain, ProcessingSettings, lin_to_db};
 use anyhow::{Context, Result, anyhow, bail};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, Device, Stream, StreamConfig};
-use ringbuf::{HeapProd, HeapRb};
+use ringbuf::{HeapCons, HeapProd, HeapRb};
 use ringbuf::traits::{Consumer, Producer, Split};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -105,6 +105,14 @@ struct Shared {
     overruns: AtomicU64,
     stream_errors: AtomicU64,
     drift_ratio: AtomicU64,
+    /// The input callback copies raw samples to the sampler ring.
+    sampling: AtomicBool,
+    /// The sample player is running and owns the meters.
+    playing: AtomicBool,
+    /// The sample player sends the unprocessed sample (A/B).
+    play_raw: AtomicBool,
+    /// Play position in input samples.
+    play_pos: AtomicU64,
 }
 
 #[inline]
@@ -318,6 +326,14 @@ pub struct Engine {
     rec_tx: mpsc::Sender<RecCmd>,
     rec_thread: Option<JoinHandle<()>>,
     settings_tx: HeapProd<ProcessingSettings>,
+    processing: ProcessingSettings,
+    monitor: String,
+    buffer_frames: u32,
+    sample_cons: HeapCons<f32>,
+    /// The captured sample (raw voice), at the input sample rate.
+    sample: Option<Arc<Vec<f32>>>,
+    capture: Vec<f32>,
+    player: Option<Player>,
     recording_dir: PathBuf,
     current: Option<(RecordingPaths, Instant)>,
     pub info: EngineInfo,
@@ -372,6 +388,8 @@ impl Engine {
         let mut chain = Chain::new(&cfg.processing, in_rate as f32);
         // Live settings changes from the UI. The callback takes the newest one.
         let (settings_tx, mut settings_rx) = HeapRb::<ProcessingSettings>::new(64).split();
+        // Raw samples for the sampler; the main thread drains it every tick.
+        let (mut sample_prod, sample_cons) = HeapRb::<f32>::new(in_rate as usize * 2).split();
         let has_output = out_dev.is_some();
         let sh = shared.clone();
         let input_cb = move |data: &[f32], _: &cpal::InputCallbackInfo| {
@@ -386,6 +404,7 @@ impl Engine {
             let mut pout = 0.0f32;
             let rec = sh.recording.load(Ordering::Acquire);
             let bypass = sh.bypass.load(Ordering::Relaxed);
+            let sampling = sh.sampling.load(Ordering::Acquire);
             let mut dropped = 0u64;
             for frame in data.chunks_exact(nch) {
                 let x = frame[ch];
@@ -398,13 +417,19 @@ impl Engine {
                 if rec && rec_prod.try_push((x, y)).is_err() {
                     dropped += 1;
                 }
+                if sampling {
+                    let _ = sample_prod.try_push(x);
+                }
             }
-            store_max(&sh.peak_in, pin);
-            store_max(&sh.peak_out, pout);
-            let r = chain.reduction();
-            store_f32(&sh.gr_peak, r.peak);
-            store_f32(&sh.gr_warm, r.warm);
-            store_f32(&sh.gr_lim, r.limiter);
+            // While the sampler plays, its own chain drives the meters.
+            if !sh.playing.load(Ordering::Relaxed) {
+                store_max(&sh.peak_in, pin);
+                store_max(&sh.peak_out, pout);
+                let r = chain.reduction();
+                store_f32(&sh.gr_peak, r.peak);
+                store_f32(&sh.gr_warm, r.warm);
+                store_f32(&sh.gr_lim, r.limiter);
+            }
             if dropped > 0 {
                 sh.rec_dropped.fetch_add(dropped, Ordering::Relaxed);
             }
@@ -487,6 +512,13 @@ impl Engine {
             rec_tx,
             rec_thread: Some(rec_thread),
             settings_tx,
+            processing: cfg.processing.clone(),
+            monitor: dev.monitor.clone(),
+            buffer_frames: dev.buffer_frames,
+            sample_cons,
+            sample: None,
+            capture: Vec::new(),
+            player: None,
             recording_dir: cfg.recording.directory_path(),
             current: None,
             info,
@@ -529,7 +561,171 @@ impl Engine {
     /// Send new processing settings to the running chain. Returns false if the
     /// queue is full (the audio callback has not run for a while).
     pub fn update_processing(&mut self, s: &ProcessingSettings) -> bool {
+        self.processing = s.clone();
+        if let Some(p) = &mut self.player {
+            let _ = p.settings_tx.try_push(s.clone());
+        }
         self.settings_tx.try_push(s.clone()).is_ok()
+    }
+
+    // ----- sampler -----
+
+    pub fn sampler_state(&self) -> SamplerState {
+        let rate = self.info.input_rate as f64;
+        if self.shared.sampling.load(Ordering::Relaxed) {
+            SamplerState::Recording { secs: self.capture.len() as f64 / rate }
+        } else if let Some(p) = &self.player {
+            let len = self.sample.as_ref().map_or(1, |s| s.len().max(1));
+            SamplerState::Playing {
+                secs: len as f64 / rate,
+                pos: (self.shared.play_pos.load(Ordering::Relaxed) as f64 / len as f64).min(1.0),
+                raw: self.shared.play_raw.load(Ordering::Relaxed),
+                device: p.device.clone(),
+            }
+        } else if let Some(s) = &self.sample {
+            SamplerState::Ready { secs: s.len() as f64 / rate }
+        } else {
+            SamplerState::Empty
+        }
+    }
+
+    /// Start capturing the raw input into memory. Stops playback first.
+    pub fn start_sample(&mut self) {
+        self.stop_play();
+        while self.sample_cons.try_pop().is_some() {}
+        self.capture = Vec::with_capacity(self.info.input_rate as usize * 20);
+        self.shared.sampling.store(true, Ordering::Release);
+    }
+
+    /// Move captured samples from the audio thread into memory. Call often (every
+    /// tick). Stops by itself at the maximum length. Returns true when it stopped.
+    pub fn pump_sample(&mut self) -> bool {
+        if !self.shared.sampling.load(Ordering::Relaxed) {
+            return false;
+        }
+        let mut buf = [0.0f32; 4096];
+        loop {
+            let n = self.sample_cons.pop_slice(&mut buf);
+            if n == 0 {
+                break;
+            }
+            self.capture.extend_from_slice(&buf[..n]);
+        }
+        if self.capture.len() >= self.info.input_rate as usize * MAX_SAMPLE_SECS {
+            self.stop_sample();
+            return true;
+        }
+        false
+    }
+
+    /// Stop capturing. Returns the sample length in seconds.
+    pub fn stop_sample(&mut self) -> f64 {
+        self.shared.sampling.store(false, Ordering::Release);
+        std::thread::sleep(Duration::from_millis(20));
+        let mut buf = [0.0f32; 4096];
+        loop {
+            let n = self.sample_cons.pop_slice(&mut buf);
+            if n == 0 {
+                break;
+            }
+            self.capture.extend_from_slice(&buf[..n]);
+        }
+        let mut s = std::mem::take(&mut self.capture);
+        s.truncate(self.info.input_rate as usize * MAX_SAMPLE_SECS);
+        fade_ends(&mut s, self.info.input_rate as usize / 100);
+        let secs = s.len() as f64 / self.info.input_rate as f64;
+        self.sample = (s.len() > self.info.input_rate as usize / 4).then(|| Arc::new(s));
+        secs
+    }
+
+    /// Peak values of the sample for drawing its waveform, 0..1.
+    pub fn sample_waveform(&self, points: usize) -> Vec<f32> {
+        let Some(s) = &self.sample else { return Vec::new() };
+        let chunk = (s.len() / points.max(1)).max(1);
+        s.chunks(chunk).map(|c| c.iter().fold(0.0f32, |m, x| m.max(x.abs())).min(1.0)).collect()
+    }
+
+    /// Loop the sample through a copy of the chain to the monitor device.
+    pub fn play(&mut self) -> Result<()> {
+        if self.shared.sampling.load(Ordering::Relaxed) {
+            self.stop_sample();
+        }
+        let sample = self.sample.clone().ok_or_else(|| anyhow!("record a sample first"))?;
+        self.stop_play();
+        let dev = find_device(&self.monitor, false)?;
+        let def = dev.default_output_config().context("monitor device has no output config")?;
+        let (och, orate) = (def.channels() as usize, def.sample_rate());
+        let device = device_name(&dev);
+        let in_rate = self.info.input_rate;
+        let mut chain = Chain::new(&self.processing, in_rate as f32);
+        let (settings_tx, mut settings_rx) = HeapRb::<ProcessingSettings>::new(64).split();
+        let sh = self.shared.clone();
+        sh.play_pos.store(0, Ordering::Relaxed);
+        let step = in_rate as f64 / orate as f64;
+        let mut pos = 0.0f64;
+        let cb = move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
+            let mut latest = None;
+            while let Some(s) = settings_rx.try_pop() {
+                latest = Some(s);
+            }
+            if let Some(s) = latest {
+                chain.update(&s);
+            }
+            let raw = sh.play_raw.load(Ordering::Relaxed);
+            let len = sample.len();
+            let (mut pin, mut pout) = (0.0f32, 0.0f32);
+            for frame in data.chunks_exact_mut(och) {
+                // Linear interpolation covers a monitor running at another rate.
+                let i = pos as usize;
+                let f = (pos - i as f64) as f32;
+                let x = sample[i] * (1.0 - f) + sample[(i + 1) % len] * f;
+                pos += step;
+                if pos >= len as f64 {
+                    pos -= len as f64;
+                }
+                // The chain runs once per input sample; at equal rates this is exact.
+                let y = chain.process(x);
+                pin = pin.max(x.abs());
+                pout = pout.max(y.abs());
+                frame.fill(if raw { x } else { y });
+            }
+            sh.play_pos.store(pos as u64, Ordering::Relaxed);
+            store_max(&sh.peak_in, pin);
+            store_max(&sh.peak_out, if raw { pin } else { pout });
+            let r = chain.reduction();
+            store_f32(&sh.gr_peak, r.peak);
+            store_f32(&sh.gr_warm, r.warm);
+            store_f32(&sh.gr_lim, r.limiter);
+        };
+        let stream = dev
+            .build_output_stream::<f32, _, _>(
+                stream_config(och as u16, orate, self.buffer_frames),
+                cb,
+                err_counter(self.shared.clone()),
+                None,
+            )
+            .or_else(|_| {
+                Err(anyhow!("cannot open monitor output {device}"))
+            })?;
+        stream.play()?;
+        self.shared.playing.store(true, Ordering::Release);
+        self.player = Some(Player { _stream: stream, settings_tx, device });
+        Ok(())
+    }
+
+    pub fn stop_play(&mut self) {
+        if self.player.take().is_some() {
+            self.shared.playing.store(false, Ordering::Release);
+        }
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.player.is_some()
+    }
+
+    /// A/B: true plays the unprocessed sample.
+    pub fn set_play_raw(&self, raw: bool) {
+        self.shared.play_raw.store(raw, Ordering::Relaxed);
     }
 
     pub fn is_bypassed(&self) -> bool {
@@ -561,8 +757,38 @@ impl Engine {
     }
 }
 
+/// Longest sample the sampler keeps, in seconds.
+pub const MAX_SAMPLE_SECS: usize = 60;
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(tag = "state", rename_all = "lowercase")]
+pub enum SamplerState {
+    Empty,
+    Recording { secs: f64 },
+    Ready { secs: f64 },
+    Playing { secs: f64, pos: f64, raw: bool, device: String },
+}
+
+struct Player {
+    _stream: Stream,
+    settings_tx: HeapProd<ProcessingSettings>,
+    device: String,
+}
+
+/// Short fades at both ends, so the loop point does not click.
+fn fade_ends(s: &mut [f32], n: usize) {
+    let n = n.min(s.len() / 2);
+    let len = s.len();
+    for i in 0..n {
+        let g = i as f32 / n as f32;
+        s[i] *= g;
+        s[len - 1 - i] *= g;
+    }
+}
+
 impl Drop for Engine {
     fn drop(&mut self) {
+        self.stop_play();
         let _ = self.stop_recording();
         let _ = self.rec_tx.send(RecCmd::Shutdown);
         if let Some(t) = self.rec_thread.take() {

@@ -50,6 +50,18 @@ Sovellus avaa käynnistyessään ikkunan, jossa käsittelyketju näkyy vintage-l
 - VU-mittarit näyttävät tulevan ja lähtevän äänen tason. Laitteiden mittarit näyttävät, montako desibeliä kompressori vaimentaa (GR, gain reduction).
 - Kun suljet ikkunan, ääni kulkee edelleen. Avaa ikkuna uudelleen valikosta **Open Rack…**.
 
+## Etsi paras ääni SP-1-samplerilla
+
+SP-1 nauhoittaa äänesi muistiin ja soittaa sitä silmukkana kuulokkeisiisi. Kun käännät nuppeja, kuulet muutoksen heti omalla äänelläsi.
+
+1. Paina **REC** ja puhu muutama lause tavalliseen tapaan.
+2. Paina **STOP**. Näyttöön tulee äänesi aaltomuoto. Sample voi olla enintään 60 sekuntia.
+3. Paina **PLAY**. Sample soi silmukkana järjestelmän oletusulostuloon, esimerkiksi AirPodseihin.
+4. Käännä nuppeja, kunnes ääni kuulostaa hyvältä. Asetukset tallentuvat samalla tavalla kuin live-äänessä.
+5. Paina **LISTEN TO**, kun haluat verrata käsiteltyä (PROCESSED) ja raakaa (RAW) ääntä.
+
+Toisto ei mene Meetiin: live-ääni kulkee BlackHoleen koko ajan erikseen. Toiston aikana VU-mittarit näyttävät samplen tasot. Jos haluat toiston muuhun laitteeseen kuin oletusulostuloon, kirjoita laitteen nimi asetukseen `devices.monitor`. Sample katoaa, kun suljet sovelluksen.
+
 ## Käytä valikkorivisovellusta
 
 Valikkorivillä näkyy mikrofonikuvake. Valikon tekstit ovat englanniksi. Valikossa on nämä toiminnot:
@@ -86,6 +98,7 @@ Luo tiedosto komennolla `live-audio config init`. Tiedostoon tarvitsee kirjoitta
 | `devices.input` | `Studio 68c` | Sisääntulolaitteen nimi tai sen osa. |
 | `devices.input_channel` | `1` | Äänikortin kanava, jossa mikrofoni on. |
 | `devices.output` | `BlackHole 2ch` | Ulostulolaite. Tyhjä arvo tarkoittaa pelkkää tallennusta. |
+| `devices.monitor` | tyhjä | Laite, johon SP-1 soittaa samplen. Tyhjä arvo tarkoittaa järjestelmän oletusulostuloa. |
 | `processing.input_gain_db` | `0` | Vahvistus ennen käsittelyä. |
 | `processing.warm_compressor.threshold_db` | `-26` | Taso, josta lämmin kompressori alkaa toimia. |
 | `processing.saturation.drive_db` | `4` | Särön määrä. Suurempi arvo antaa lämpimämmän ja karheamman äänen. |

@@ -7,8 +7,8 @@
 :root{--cond:'Avenir Next Condensed','DIN Condensed','Helvetica Neue',sans-serif;--mono:'SF Mono',Menlo,monospace}
 html,body{margin:0;background:#17140f;overflow-x:hidden;-webkit-user-select:none;user-select:none;cursor:default}
 #rack{width:1280px;box-sizing:border-box;padding:28px 40px 32px;transform-origin:0 0;background:linear-gradient(90deg,#2c1a10 0,#4b2e1c 14px,#2c1a10 28px,#17140f 28px,#17140f calc(100% - 28px),#2c1a10 calc(100% - 28px),#4b2e1c calc(100% - 14px),#2c1a10 100%);font-family:var(--cond);display:flex;flex-direction:column;gap:12px;color:#e9dfc8}
-.unit{display:flex;align-items:center;gap:28px;padding:0 18px;border-radius:4px;box-shadow:0 10px 24px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.12)}
-.screws{display:flex;flex-direction:column;justify-content:space-between;align-self:stretch;margin:20px 0}
+.unit{display:flex;align-items:center;gap:28px;padding:18px;min-height:128px;box-sizing:border-box;border-radius:4px;box-shadow:0 10px 24px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.12)}
+.screws{display:flex;flex-direction:column;justify-content:space-between;align-self:stretch;margin:2px 0}
 .screw{width:13px;height:13px;border-radius:50%;background:linear-gradient(45deg,transparent 44%,#3b3731 44% 56%,transparent 56%),radial-gradient(circle at 40% 35%,#e2ddd0,#6b675f)}
 .name{width:190px}.model{font:700 28px/1 var(--cond);letter-spacing:.1em}
 .lbl{font:600 12px/1.25 var(--cond);letter-spacing:.08em}
@@ -17,6 +17,7 @@ html,body{margin:0;background:#17140f;overflow-x:hidden;-webkit-user-select:none
 .kc{display:flex;flex-direction:column;align-items:center;gap:12px}
 .knob{position:relative;border:0;padding:0;margin:0;cursor:ns-resize;border-radius:50%;background:transparent;touch-action:none;flex:none;color:inherit}
 .knob:focus-visible{outline:2px solid #f0b75a;outline-offset:6px}
+body.mouse .knob:focus-visible{outline:none}
 .scale{position:absolute;inset:-14%;border-radius:50%;background:repeating-conic-gradient(from -135deg,currentColor 0 1.4deg,transparent 1.4deg 27deg);-webkit-mask:radial-gradient(circle,transparent 60%,#000 61% 70%,transparent 71%),conic-gradient(from 135deg,transparent 0 90deg,#000 90deg);-webkit-mask-composite:source-in}
 .cap{position:absolute;inset:0;border-radius:50%;box-shadow:0 7px 12px rgba(0,0,0,.6),inset 0 1px 1px rgba(255,255,255,.35)}
 .ptr{position:absolute;left:50%;top:7%;width:4px;height:33%;margin-left:-2px;border-radius:2px}
@@ -31,6 +32,9 @@ html,body{margin:0;background:#17140f;overflow-x:hidden;-webkit-user-select:none
 .ledrow{display:flex;gap:6px;padding:10px;border-radius:3px}
 .bypass{display:flex;flex-direction:column;align-items:center;gap:8px;background:transparent;border:0;cursor:pointer;min-width:64px;padding:8px;color:inherit}
 .bypass:focus-visible,.btn:focus-visible,#rec:focus-visible{outline:2px solid #f0b75a}
+.key{background:linear-gradient(180deg,#2a2723,#141210);box-shadow:0 3px 0 #050404,inset 0 1px 0 rgba(255,255,255,.1)}
+.key:active,.key.down{transform:translateY(2px);box-shadow:0 1px 0 #050404,inset 0 2px 6px rgba(0,0,0,.7)}
+.key:disabled{opacity:.4;cursor:default}
 .btn{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 14px;border-radius:4px;border:1px solid #4a443c;background:#121110;color:#e9dfc8;cursor:pointer;text-align:left}
 #rec{width:76px;height:76px;border-radius:50%;border:4px solid #0d0c0b;cursor:pointer;background:radial-gradient(circle at 40% 35%,#8a3a33,#4a1511 70%);box-shadow:inset 0 2px 3px rgba(255,255,255,.15)}
 #rec.on{background:radial-gradient(circle at 40% 35%,#ff8a7a,#e2261b 55%,#7a0d07);box-shadow:0 0 24px rgba(255,60,40,.7),inset 0 2px 3px rgba(255,255,255,.35)}
@@ -62,7 +66,26 @@ html,body{margin:0;background:#17140f;overflow-x:hidden;-webkit-user-select:none
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 </section>
 
-<section class="unit" style="height:164px;background:linear-gradient(180deg,#5d6b73,#45525a);color:#f1ece0" data-unit="input">
+<section class="unit" style="background:linear-gradient(180deg,#3b4130,#2a2e21);color:#ece6cf">
+<div class="screws"><div class="screw"></div><div class="screw"></div></div>
+<div class="name"><div class="model" style="color:#e7c96a">SP-1</div><div class="lbl" style="margin-top:8px;color:#c9c3a6">AUDITION SAMPLER<br>RECORD · LOOP · TWEAK</div></div>
+<div style="flex:1;display:flex;flex-direction:column;gap:8px;min-width:0">
+<div style="position:relative;height:92px;border-radius:4px;background:#140f05;box-shadow:inset 0 2px 10px #000,0 0 0 2px #0b0904">
+<canvas id="wave" width="1200" height="184" style="position:absolute;inset:0;width:100%;height:100%" aria-hidden="true"></canvas>
+<div id="playhead" style="position:absolute;top:6px;bottom:6px;width:2px;background:#fff3c4;box-shadow:0 0 8px #f0b75a;display:none"></div>
+<div id="sampHint" class="val" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#a8874a;font-size:12px">Press REC, say a few sentences, press STOP. Then press PLAY and turn the knobs.</div>
+</div>
+<div class="val" id="sampStatus" style="color:#c9c3a6">No sample · up to 60 s · plays to the system output</div>
+</div>
+<div style="display:flex;gap:10px;align-items:center">
+<button class="btn key" id="sRec" style="flex-direction:column;justify-content:center;gap:6px;width:76px;height:72px;padding:0;align-items:center"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="#e2382b"/></svg><span class="lbl">REC</span></button>
+<button class="btn key" id="sPlay" style="flex-direction:column;justify-content:center;gap:6px;width:76px;height:72px;padding:0;align-items:center"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" id="sPlayIcon"><path d="M3 1.5 14 8 3 14.5Z" fill="#7bd35a"/></svg><span class="lbl" id="sPlayTxt">PLAY</span></button>
+<button class="btn key" id="sAB" aria-pressed="false" style="flex-direction:column;justify-content:center;gap:6px;width:96px;height:72px;padding:0;align-items:center"><span class="lbl" style="font-size:11px;color:#a59a85">LISTEN TO</span><span class="lbl" id="sABTxt" style="color:#f0b75a">PROCESSED</span></button>
+</div>
+<div class="screws"><div class="screw"></div><div class="screw"></div></div>
+</section>
+
+<section class="unit" style="background:linear-gradient(180deg,#5d6b73,#45525a);color:#f1ece0" data-unit="input">
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 <div class="name"><div class="model">PRE-1</div><div class="lbl" style="margin-top:8px;color:#d4dde1">PREAMP · HIGH-PASS</div></div>
 <div class="knobs" data-knobs="gain:96:black hpf:72:black"></div>
@@ -70,7 +93,7 @@ html,body{margin:0;background:#17140f;overflow-x:hidden;-webkit-user-select:none
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 </section>
 
-<section class="unit" style="height:176px;background:linear-gradient(180deg,#1f1f20,#0f0f10);color:#e8e6e1" data-unit="peak">
+<section class="unit" style="background:linear-gradient(180deg,#1f1f20,#0f0f10);color:#e8e6e1" data-unit="peak">
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 <div class="name"><div class="model" style="color:#d8d9db">PK-76</div><div class="lbl" style="margin-top:8px;color:#a9abad">PEAK COMPRESSOR · FAST</div></div>
 <div class="knobs" style="gap:40px" data-knobs="pThr:84:chrome pRatio:64:chrome pAtk:64:chrome pRel:64:chrome"></div>
@@ -82,7 +105,7 @@ html,body{margin:0;background:#17140f;overflow-x:hidden;-webkit-user-select:none
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 </section>
 
-<section class="unit" style="gap:24px;height:236px;background:linear-gradient(180deg,#d9ceb4,#c4b796);color:#2b241b;box-shadow:0 10px 24px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.5)" data-unit="warm">
+<section class="unit" style="gap:24px;background:linear-gradient(180deg,#d9ceb4,#c4b796);color:#2b241b;box-shadow:0 10px 24px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.5)" data-unit="warm">
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 <div style="width:170px"><div class="model" style="color:#6e1d12">OPTO-2</div><div class="lbl" style="margin-top:8px;color:#4d4234">WARM COMPRESSOR<br>OPTICAL · TUBE</div></div>
 <div id="vuGr"></div>
@@ -91,7 +114,7 @@ html,body{margin:0;background:#17140f;overflow-x:hidden;-webkit-user-select:none
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 </section>
 
-<section class="unit" style="height:164px;background:linear-gradient(180deg,#6a1c16,#4a120d);color:#f3e6cc" data-unit="sat">
+<section class="unit" style="background:linear-gradient(180deg,#6a1c16,#4a120d);color:#f3e6cc" data-unit="sat">
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 <div class="name"><div class="model" style="color:#f0c27a">TUBE-12</div><div class="lbl" style="margin-top:8px;color:#e2c9a6">TUBE SATURATION</div></div>
 <div style="display:flex;gap:14px;padding:12px 18px;border-radius:6px;background:#120807;box-shadow:inset 0 2px 8px #000"><div class="tube"></div><div class="tube"></div></div>
@@ -100,7 +123,7 @@ html,body{margin:0;background:#17140f;overflow-x:hidden;-webkit-user-select:none
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 </section>
 
-<section class="unit" style="height:164px;background:linear-gradient(180deg,#23303d,#17202a);color:#e4e8ec" data-unit="lim">
+<section class="unit" style="background:linear-gradient(180deg,#23303d,#17202a);color:#e4e8ec" data-unit="lim">
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 <div class="name"><div class="model" style="color:#9fc3e0">LIM-1</div><div class="lbl" style="margin-top:8px;color:#b8c4cf">LIMITER · CEILING</div></div>
 <div class="knobs" data-knobs="ceil:88:red lRel:64:red"></div>
@@ -159,13 +182,13 @@ document.querySelectorAll('[data-knobs]').forEach(box => {
     const [id,px,cls] = spec.split(':');
     const kc = document.createElement('div'); kc.className='kc';
     if (px<60) kc.style.gap='8px';
-    kc.innerHTML = `<button class="knob" style="width:${px}px;height:${px}px"><span class="scale"></span><span class="cap ${cls}"><span class="ptr"></span></span></button><div class="lbl">${P[id].l}</div><div class="val" style="opacity:.85"></div>`;
+    kc.innerHTML = `<button class="knob" style="width:${px}px;height:${px}px;margin:${Math.round(px*.17)}px 0 ${Math.round(px*.05)}px"><span class="scale"></span><span class="cap ${cls}"><span class="ptr"></span></span></button><div class="lbl">${P[id].l}</div><div class="val" style="opacity:.85"></div>`;
     box.appendChild(kc);
     const btn = kc.querySelector('.knob'), cap = kc.querySelector('.cap'), val = kc.querySelector('.val');
     knobs[id] = {btn,cap,val};
     const set = n => { put(P[id].path, +denorm(id,clamp(n)).toFixed(4)); drawKnob(id); changed(); };
     let drag = null;
-    btn.addEventListener('pointerdown', e => { if(!S) return; e.preventDefault(); btn.focus(); btn.setPointerCapture(e.pointerId); drag={y:e.clientY,n:norm(id,get(P[id].path))}; });
+    btn.addEventListener('pointerdown', e => { document.body.classList.add('mouse'); if(!S) return; e.preventDefault(); btn.focus(); btn.setPointerCapture(e.pointerId); drag={y:e.clientY,n:norm(id,get(P[id].path))}; });
     btn.addEventListener('pointermove', e => { if(drag) set(drag.n+(drag.y-e.clientY)/(e.shiftKey?700:180)); });
     btn.addEventListener('pointerup', () => drag=null);
     btn.addEventListener('pointercancel', () => drag=null);
@@ -184,6 +207,8 @@ function drawKnob(id){
   k.val.textContent=fmt(id,v);
   k.btn.setAttribute('aria-label',P[id].l+' '+fmt(id,v));
 }
+
+addEventListener('keydown', e => { if(e.key==='Tab') document.body.classList.remove('mouse'); });
 
 // ---- unit bypass switches ----
 document.querySelectorAll('[data-unit]').forEach(sec => {
@@ -240,6 +265,44 @@ function drawProc(){
 }
 document.getElementById('folder').addEventListener('click',()=>send({t:'folder'}));
 
+// ---- sampler ----
+const wave=document.getElementById('wave'), playhead=document.getElementById('playhead'), hint=document.getElementById('sampHint');
+const sRec=document.getElementById('sRec'), sPlay=document.getElementById('sPlay'), sAB=document.getElementById('sAB');
+let samp={state:'empty'}, sampRaw=false;
+sRec.addEventListener('click',()=>send({t:'sample_rec'}));
+sPlay.addEventListener('click',()=>send({t:'sample_play'}));
+sAB.addEventListener('click',()=>{ sampRaw=!sampRaw; send({t:'sample_ab',raw:sampRaw}); drawAB(); });
+function drawAB(){ sAB.setAttribute('aria-pressed',sampRaw); const t=document.getElementById('sABTxt'); t.textContent=sampRaw?'RAW':'PROCESSED'; t.style.color=sampRaw?'#e9dfc8':'#f0b75a'; }
+function drawWave(peaks){
+  const g=wave.getContext('2d'), W=wave.width, H=wave.height; g.clearRect(0,0,W,H);
+  hint.style.display=peaks.length?'none':'flex'; if(!peaks.length) return;
+  g.fillStyle='#f0b75a'; const bw=W/peaks.length;
+  peaks.forEach((p,i)=>{ const h=Math.max(2,Math.sqrt(p)*(H-24)); g.fillRect(i*bw,(H-h)/2,Math.max(1,bw-1),h); });
+}
+function liveWave(secs){ // simple growing bar while recording
+  const g=wave.getContext('2d'), W=wave.width, H=wave.height; hint.style.display='none';
+  g.clearRect(0,0,W,H); g.fillStyle='#e2382b'; g.fillRect(0,H/2-3,W*Math.min(1,secs/60),6);
+}
+function fmtS(x){ return x.toFixed(1)+' s'; }
+function drawSampler(sp){
+  samp=sp||{state:'empty'};
+  const st=document.getElementById('sampStatus');
+  sRec.classList.toggle('down',samp.state==='recording');
+  sRec.querySelector('.lbl').textContent=samp.state==='recording'?'STOP':'REC';
+  sRec.setAttribute('aria-label',samp.state==='recording'?'Stop sample recording':'Record a sample');
+  sPlay.disabled=samp.state==='empty';
+  const playing=samp.state==='playing';
+  sPlay.classList.toggle('down',playing);
+  document.getElementById('sPlayTxt').textContent=playing?'STOP':'PLAY';
+  document.getElementById('sPlayIcon').innerHTML=playing?'<rect x="2" y="2" width="12" height="12" fill="#e9dfc8"/>':'<path d="M3 1.5 14 8 3 14.5Z" fill="#7bd35a"/>';
+  playhead.style.display=playing?'block':'none';
+  if(playing) playhead.style.left='calc('+(samp.pos*100).toFixed(2)+'% - 1px)';
+  if(samp.state==='recording'){ liveWave(samp.secs); st.textContent='● Recording sample '+fmtS(samp.secs)+' / 60 s'; st.style.color='#ff6a55'; }
+  else if(playing){ st.textContent='▶ Looping '+fmtS(samp.secs)+' to '+samp.device+(samp.raw?' · RAW':' · PROCESSED'); st.style.color='#e7c96a'; }
+  else if(samp.state==='ready'){ st.textContent='Sample '+fmtS(samp.secs)+' · press PLAY and turn the knobs'; st.style.color='#c9c3a6'; }
+  else { st.textContent='No sample · up to 60 s · plays to the system output'; st.style.color='#c9c3a6'; }
+}
+
 // ---- API called from Rust ----
 window.LA = {
   init(st){
@@ -248,7 +311,10 @@ window.LA = {
     document.getElementById('route').innerHTML=st.route;
     const err=document.getElementById('err'); err.textContent=st.error||''; err.style.display=st.error?'block':'none';
   },
+  wave(peaks){ drawWave(peaks); },
+  error(msg){ const err=document.getElementById('err'); err.textContent=msg; err.style.display=msg?'block':'none'; },
   meters(m){
+    drawSampler(m.sampler);
     B.in=step(B.in,m.in,0.3,0.12); B.out=step(B.out,m.out,0.3,0.12);
     B.grP=step(B.grP,-m.grP,0.7,0.2); B.grW=step(B.grW,-m.grW,0.4,0.15); B.grL=step(B.grL,-m.grL,0.8,0.2);
     nIn.style.transform=`rotate(${vuDeg(B.in+18)}deg)`;

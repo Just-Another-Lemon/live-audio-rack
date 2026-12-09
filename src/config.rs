@@ -16,6 +16,9 @@ pub struct DeviceSettings {
     pub buffer_frames: u32,
     /// Extra safety buffer between input and output, in milliseconds.
     pub latency_ms: f32,
+    /// Part of the name of the device the sampler plays to (your headphones).
+    /// Empty = the system default output.
+    pub monitor: String,
 }
 
 impl Default for DeviceSettings {
@@ -26,6 +29,7 @@ impl Default for DeviceSettings {
             output: "BlackHole 2ch".into(),
             buffer_frames: 256,
             latency_ms: 10.0,
+            monitor: String::new(),
         }
     }
 }
