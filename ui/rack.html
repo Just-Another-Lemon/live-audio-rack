@@ -58,6 +58,13 @@ body.mouse .knob:focus-visible{outline:none}
 #rec.on{background:radial-gradient(circle at 40% 35%,#ff8a7a,#e2261b 55%,#7a0d07);box-shadow:0 0 24px rgba(255,60,40,.7),inset 0 2px 3px rgba(255,255,255,.35)}
 .lamp-on{background:radial-gradient(circle at 40% 35%,#ffd79a,#f08a24 60%,#8a3b00)}
 .tube{width:34px;height:76px;border-radius:16px 16px 6px 6px;border:1px solid rgba(255,220,180,.25)}
+/* Simple view: only MA-1, VX-1 and OUT-1. */
+body.simple .detail{display:none}
+.txt{height:28px;padding:0 8px;border-radius:3px;border:1px solid #4a443c;background:#121110;color:#e9dfc8;font:500 11px/1 var(--mono);min-width:0}
+.txt:focus{outline:2px solid #f0b75a;outline-offset:0}
+.sbtn{height:28px;padding:0 10px;border-radius:3px;border:1px solid #4a443c;background:#2a2622;color:#e9dfc8;font:600 11px/1 var(--cond);letter-spacing:.08em;cursor:pointer;white-space:nowrap}
+.sbtn:hover{background:#35302a}.sbtn:disabled{opacity:.4;cursor:default}
+.sbtn:focus-visible,.txt:focus-visible{outline:2px solid #f0b75a}
 #err{display:none;margin:0;padding:12px 16px;border-radius:4px;background:#5e140c;color:#fff;font:500 12px/1.4 var(--mono)}
 </style>
 </head>
@@ -90,7 +97,28 @@ body.mouse .knob:focus-visible{outline:none}
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 </section>
 
-<section class="unit" style="background:linear-gradient(180deg,#3b4130,#2a2e21);color:#ece6cf">
+<section class="unit" id="vx" style="gap:28px;padding:24px 18px;background:linear-gradient(180deg,#4a3b2c,#33281e);color:#f1e6d2">
+<div class="screws"><div class="screw"></div><div class="screw"></div></div>
+<div class="name"><div class="model" style="color:#f0b75a">VX-1</div><div class="lbl" style="margin-top:8px;color:#d6c6aa">VOICE CONTROL<br>PRESETS · QUICK SETUP</div></div>
+<div style="display:flex;flex-direction:column;gap:8px;width:250px">
+<div class="lbl" style="color:#d6c6aa">PRESET <span id="presetDirty" style="color:#f0b75a;visibility:hidden">· CHANGED</span></div>
+<select id="preset" class="sel" aria-label="Preset"></select>
+<div id="presetBtns" style="display:flex;gap:6px">
+<button class="sbtn" id="pSave">SAVE AS…</button>
+<button class="sbtn" id="pDel" disabled>DELETE</button>
+</div>
+<div id="presetSaveRow" style="display:none;gap:6px">
+<input id="pName" class="txt" style="flex:1" maxlength="40" placeholder="Preset name" aria-label="New preset name">
+<button class="sbtn" id="pOk">SAVE</button>
+<button class="sbtn" id="pCancel">CANCEL</button>
+</div>
+</div>
+<div class="knobs" style="justify-content:center;gap:56px" data-knobs="sIn:84:black comp:120:chrome warm:120:cream"></div>
+<button class="btn lbl" id="viewBtn" style="width:150px;justify-content:center;text-align:center;color:#e9dfc8" aria-pressed="false">DETAILED VIEW</button>
+<div class="screws"><div class="screw"></div><div class="screw"></div></div>
+</section>
+
+<section class="unit detail" style="background:linear-gradient(180deg,#3b4130,#2a2e21);color:#ece6cf">
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 <div class="name"><div class="model" style="color:#e7c96a">SP-1</div><div class="lbl" style="margin-top:8px;color:#c9c3a6">AUDITION SAMPLER<br>RECORD · LOOP · TWEAK</div></div>
 <div style="flex:1;display:flex;flex-direction:column;gap:8px;min-width:0">
@@ -112,7 +140,7 @@ body.mouse .knob:focus-visible{outline:none}
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 </section>
 
-<section class="unit" style="background:linear-gradient(180deg,#5d6b73,#45525a);color:#f1ece0" data-unit="input">
+<section class="unit detail" style="background:linear-gradient(180deg,#5d6b73,#45525a);color:#f1ece0" data-unit="input">
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 <div class="name"><div class="model">PRE-1</div><div class="lbl" style="margin-top:8px;color:#d4dde1">PREAMP · HIGH-PASS</div></div>
 <div class="knobs" data-knobs="gain:96:black hpf:72:black"></div>
@@ -120,7 +148,7 @@ body.mouse .knob:focus-visible{outline:none}
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 </section>
 
-<section class="unit" style="background:linear-gradient(180deg,#24403d,#17302d);color:#e6efe9" data-unit="gate">
+<section class="unit detail" style="background:linear-gradient(180deg,#24403d,#17302d);color:#e6efe9" data-unit="gate">
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 <div class="name"><div class="model" style="color:#9fe0c8">GATE-1</div><div class="lbl" style="margin-top:8px;color:#bcd3c8">NOISE GATE<br>OPENS WHEN YOU SPEAK</div></div>
 <div class="knobs" style="gap:40px" data-knobs="gThr:84:black gRange:64:black gAtk:56:black gHold:56:black gRel:56:black"></div>
@@ -132,7 +160,7 @@ body.mouse .knob:focus-visible{outline:none}
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 </section>
 
-<section class="unit" style="background:linear-gradient(180deg,#1f1f20,#0f0f10);color:#e8e6e1" data-unit="peak">
+<section class="unit detail" style="background:linear-gradient(180deg,#1f1f20,#0f0f10);color:#e8e6e1" data-unit="peak">
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 <div class="name"><div class="model" style="color:#d8d9db">PK-76</div><div class="lbl" style="margin-top:8px;color:#a9abad">PEAK COMPRESSOR · FAST</div></div>
 <div class="knobs" style="gap:40px" data-knobs="pThr:84:chrome pRatio:64:chrome pAtk:64:chrome pRel:64:chrome"></div>
@@ -144,7 +172,7 @@ body.mouse .knob:focus-visible{outline:none}
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 </section>
 
-<section class="unit" style="gap:24px;background:linear-gradient(180deg,#d9ceb4,#c4b796);color:#2b241b;box-shadow:0 10px 24px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.5)" data-unit="warm">
+<section class="unit detail" style="gap:24px;background:linear-gradient(180deg,#d9ceb4,#c4b796);color:#2b241b;box-shadow:0 10px 24px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.5)" data-unit="warm">
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 <div style="width:170px"><div class="model" style="color:#6e1d12">OPTO-2</div><div class="lbl" style="margin-top:8px;color:#4d4234">WARM COMPRESSOR<br>OPTICAL · TUBE</div></div>
 <div id="vuGr"></div>
@@ -153,7 +181,7 @@ body.mouse .knob:focus-visible{outline:none}
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 </section>
 
-<section class="unit" style="background:linear-gradient(180deg,#6a1c16,#4a120d);color:#f3e6cc" data-unit="sat">
+<section class="unit detail" style="background:linear-gradient(180deg,#6a1c16,#4a120d);color:#f3e6cc" data-unit="sat">
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 <div class="name"><div class="model" style="color:#f0c27a">TUBE-12</div><div class="lbl" style="margin-top:8px;color:#e2c9a6">TUBE SATURATION</div></div>
 <div style="display:flex;gap:14px;padding:12px 18px;border-radius:6px;background:#120807;box-shadow:inset 0 2px 8px #000"><div class="tube"></div><div class="tube"></div></div>
@@ -162,7 +190,7 @@ body.mouse .knob:focus-visible{outline:none}
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 </section>
 
-<section class="unit" style="background:linear-gradient(180deg,#23303d,#17202a);color:#e4e8ec" data-unit="lim">
+<section class="unit detail" style="background:linear-gradient(180deg,#23303d,#17202a);color:#e4e8ec" data-unit="lim">
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 <div class="name"><div class="model" style="color:#9fc3e0">LIM-1</div><div class="lbl" style="margin-top:8px;color:#b8c4cf">LIMITER · CEILING</div></div>
 <div class="knobs" data-knobs="ceil:88:red lRel:64:red"></div>
@@ -195,6 +223,9 @@ body.mouse .knob:focus-visible{outline:none}
 'use strict';
 // Each knob: settings path, range, default, unit, decimals, label.
 const P = {
+  sIn:   {path:'input_gain_db',min:-12,max:24,def:0,u:' dB',d:1,l:'INPUT'},
+  comp:  {path:'simple.compression',min:0,max:10,def:5,u:'',d:1,l:'COMPRESSION',macro:'comp'},
+  warm:  {path:'simple.warmth',min:0,max:10,def:4,u:'',d:1,l:'WARMTH',macro:'warm'},
   gain:  {path:'input_gain_db',min:-12,max:24,def:0,u:' dB',d:1,l:'GAIN'},
   hpf:   {path:'highpass_hz',min:20,max:300,def:80,log:1,u:' Hz',d:0,l:'HIGH-PASS'},
   gThr:  {path:'gate.threshold_db',min:-80,max:-10,def:-50,u:' dB',d:1,l:'THRESHOLD'},
@@ -231,8 +262,8 @@ const denorm = (id,n) => { const p=P[id]; return p.log?p.min*Math.pow(p.max/p.mi
 const fmt = (id,v) => { let s=v.toFixed(P[id].d); if(v<0) s='−'+s.slice(1); return s+P[id].u; };
 
 // Settings go to Rust at most once per animation frame.
-let pending = false;
-function changed(){ drawCeiling(); if(pending) return; pending=true; requestAnimationFrame(()=>{ pending=false; send({t:'set',settings:S}); }); }
+let pending = false, applying = false;
+function changed(){ drawCeiling(); if(!applying) markDirty(); if(pending) return; pending=true; requestAnimationFrame(()=>{ pending=false; send({t:'set',settings:S}); }); }
 
 // ---- knobs ----
 const knobs = {};
@@ -245,7 +276,7 @@ document.querySelectorAll('[data-knobs]').forEach(box => {
     box.appendChild(kc);
     const btn = kc.querySelector('.knob'), cap = kc.querySelector('.cap'), val = kc.querySelector('.val');
     knobs[id] = {btn,cap,val};
-    const set = n => { put(P[id].path, +denorm(id,clamp(n)).toFixed(4)); drawKnob(id); changed(); };
+    const set = n => { put(P[id].path, +denorm(id,clamp(n)).toFixed(4)); if(P[id].macro) MACRO[P[id].macro](S); Object.keys(P).forEach(drawKnob); changed(); };
     let drag = null;
     btn.addEventListener('pointerdown', e => { document.body.classList.add('mouse'); if(!S) return; e.preventDefault(); btn.focus({preventScroll:true}); btn.setPointerCapture(e.pointerId); drag={y:e.clientY,n:norm(id,get(P[id].path))}; });
     btn.addEventListener('pointermove', e => { if(drag) set(drag.n+(drag.y-e.clientY)/(e.shiftKey?700:180)); });
@@ -274,6 +305,87 @@ document.querySelectorAll('[data-unit]').forEach(sec => {
   const u=sec.dataset.unit, b=sec.querySelector('.bypass');
   b.addEventListener('click', () => { if(!S) return; put(UNIT_PATH[u], !get(UNIT_PATH[u])); drawUnits(); changed(); });
 });
+
+// ---- simple view: two knobs that move several units ----
+// COMPRESSION turns OPTO-2 about twice as far as PK-76: OPTO-2 makes the level even,
+// PK-76 only catches peaks. WARMTH turns TUBE-12.
+const lerp=(a,b,t)=>+(a+(b-a)*t).toFixed(2);
+const MACRO={
+  comp(s){ const c=s.simple.compression/10;
+    s.warm_compressor.threshold_db=lerp(-14,-36,c); s.warm_compressor.ratio=lerp(1.5,4,c); s.warm_compressor.makeup_db=lerp(1,10,c);
+    s.peak_compressor.threshold_db=lerp(-6,-16,c); s.peak_compressor.ratio=lerp(4,10,c); },
+  warm(s){ const w=s.simple.warmth/10;
+    s.saturation.drive_db=lerp(0,10,w); s.saturation.asymmetry=lerp(0.05,0.25,w); }
+};
+
+// ---- presets ----
+// Built-in presets set every unit. They never change INPUT or the final VOLUME,
+// because those depend on the microphone and the call.
+const BUILTIN=[
+  {name:'Clear meeting', comp:5, warm:3, set:{highpass_hz:90, gate:{enabled:true,threshold_db:-55,range_db:15,hold_ms:200,release_ms:250}}},
+  {name:'Natural voice', comp:3, warm:2, set:{highpass_hz:80}},
+  {name:'Podcast', comp:7, warm:4, set:{highpass_hz:80, warm_compressor:{attack_ms:10}}},
+  {name:'Radio presence', comp:9, warm:6, set:{highpass_hz:100, limiter:{ceiling_db:-1}}},
+  {name:'Noisy room', comp:4, warm:2, set:{highpass_hz:140, gate:{enabled:true,threshold_db:-45,range_db:25,hold_ms:150,release_ms:200}}},
+  {name:'Warm and soft', comp:4, warm:8, set:{highpass_hz:70, warm_compressor:{knee_db:18}}}
+];
+let DEFAULTS=null, USER=[], current='', dirty=false;
+const clone=o=>JSON.parse(JSON.stringify(o));
+const merge=(a,b)=>{ for(const k in b){ if(b[k]&&typeof b[k]==='object'&&!Array.isArray(b[k])) merge(a[k]??(a[k]={}),b[k]); else a[k]=b[k]; } return a; };
+function presetSettings(key){
+  const [kind,name]=[key[0],key.slice(2)];
+  let ns;
+  if(kind==='b'){ const p=BUILTIN.find(x=>x.name===name); if(!p) return null;
+    ns=clone(DEFAULTS); ns.simple={compression:p.comp,warmth:p.warm}; MACRO.comp(ns); MACRO.warm(ns); merge(ns,p.set); }
+  else { const p=USER.find(x=>x.name===name); if(!p) return null; ns=merge(clone(DEFAULTS),clone(p.settings)); }
+  ns.input_gain_db=S.input_gain_db; ns.output_volume_db=S.output_volume_db;
+  return ns;
+}
+const presetSel=document.getElementById('preset');
+function drawPresets(){
+  const opt=(k,n)=>`<option value="${k}">${n.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}</option>`;
+  presetSel.innerHTML=(current?'':'<option value="" disabled>Custom settings</option>')
+    +'<optgroup label="Built-in">'+BUILTIN.map(p=>opt('b:'+p.name,p.name)).join('')+'</optgroup>'
+    +(USER.length?'<optgroup label="My presets">'+USER.map(p=>opt('u:'+p.name,p.name)).join('')+'</optgroup>':'');
+  presetSel.value=current;
+  document.getElementById('pDel').disabled=!current.startsWith('u:');
+  document.getElementById('presetDirty').style.visibility=dirty&&current?'visible':'hidden';
+}
+function markDirty(){ if(current&&!dirty){ dirty=true; drawPresets(); } }
+function saveUi(){ send({t:'set_ui',mode:document.body.classList.contains('simple')?'simple':'detailed',preset:current}); }
+function applyPreset(key){
+  const ns=presetSettings(key); if(!ns) return;
+  S=ns; current=key; dirty=false; applying=true;
+  Object.keys(P).forEach(drawKnob); drawUnits(); changed(); applying=false;
+  drawPresets(); saveUi();
+}
+presetSel.addEventListener('change',()=>applyPreset(presetSel.value));
+const saveRow=document.getElementById('presetSaveRow'), btnRow=document.getElementById('presetBtns'), pName=document.getElementById('pName');
+function showSave(on){ saveRow.style.display=on?'flex':'none'; btnRow.style.display=on?'none':'flex'; if(on){ pName.value=current.startsWith('u:')?current.slice(2):''; pName.focus(); } }
+document.getElementById('pSave').addEventListener('click',()=>showSave(true));
+document.getElementById('pCancel').addEventListener('click',()=>showSave(false));
+function doSave(){ const n=pName.value.trim(); if(!n||!S){ pName.focus(); return; }
+  send({t:'save_preset',name:n,settings:S}); current='u:'+n; dirty=false; showSave(false); }
+document.getElementById('pOk').addEventListener('click',doSave);
+pName.addEventListener('keydown',e=>{ if(e.key==='Enter') doSave(); if(e.key==='Escape') showSave(false); });
+let delArmed=0;
+document.getElementById('pDel').addEventListener('click',e=>{
+  if(!current.startsWith('u:')) return;
+  if(performance.now()-delArmed>3000){ delArmed=performance.now(); e.target.textContent='SURE?'; setTimeout(()=>e.target.textContent='DELETE',3000); return; }
+  send({t:'delete_preset',name:current.slice(2)}); current=''; dirty=false; e.target.textContent='DELETE'; delArmed=0; saveUi();
+});
+
+// ---- simple / detailed view ----
+const viewBtn=document.getElementById('viewBtn');
+function setMode(simple){
+  document.body.classList.toggle('simple',simple);
+  viewBtn.textContent=simple?'DETAILED VIEW':'SIMPLE VIEW';
+  viewBtn.setAttribute('aria-pressed',!simple);
+  fit();
+}
+viewBtn.addEventListener('click',()=>{ setMode(!document.body.classList.contains('simple')); saveUi(); });
+document.body.classList.add('simple');
+
 function drawUnits(){
   document.querySelectorAll('[data-unit]').forEach(sec => {
     const on=get(UNIT_PATH[sec.dataset.unit]), b=sec.querySelector('.bypass');
@@ -474,6 +586,11 @@ inCh.addEventListener('change',()=>send({t:'set_input',name:inDev.value,channel:
 window.LA = {
   init(st){
     S=st.settings; proc=!st.bypass; drawProc();
+    DEFAULTS=st.defaults||clone(S); USER=st.presets||[];
+    const ui=st.ui||{mode:'simple',preset:''};
+    current=ui.preset||''; dirty=false;
+    if(current&&!presetSettings(current)) current='';
+    drawPresets(); setMode(ui.mode!=='detailed');
     Object.keys(P).forEach(drawKnob); drawUnits(); drawCeiling();
     document.getElementById('route').innerHTML=st.route;
     drawDevices(st);
@@ -482,6 +599,7 @@ window.LA = {
   wave(p,start,end){ peaks=p||[]; live=[]; trim={s:start??0,e:end??1}; drawWave(); drawTrim(); },
   waveLive(p){ if(!live.length&&!p.length) return; live=live.concat(p); drawLive(); },
   sampler(sp){ expect=null; drawSampler(sp); },
+  presets(list){ USER=list||[]; if(current.startsWith('u:')&&!USER.some(p=>'u:'+p.name===current)) current=''; drawPresets(); saveUi(); },
   error(msg){ const err=document.getElementById('err'); err.textContent=msg; err.style.display=msg?'block':'none'; },
   meters(m){
     const sp=m.sampler||{state:'empty'};

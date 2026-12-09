@@ -49,6 +49,10 @@ enum UiMsg {
     /// The loop region from the trim handles, as fractions of the sample.
     SampleTrim { start: f64, end: f64 },
     SetInput { name: String, channel: u16 },
+    SavePreset { name: String, settings: ProcessingSettings },
+    DeletePreset { name: String },
+    /// The view ("simple" or "detailed") and the chosen preset, kept between launches.
+    SetUi { mode: String, preset: String },
 }
 
 struct Ui {
@@ -304,6 +308,9 @@ impl App {
             "channel": self.cfg.devices.input_channel,
             "output": if out_name.is_empty() { None } else { Some(html_escape(&out_name)) },
             "settings": self.cfg.processing,
+            "presets": self.cfg.presets,
+            "defaults": ProcessingSettings::default(),
+            "ui": self.cfg.ui,
             "bypass": bypass,
             "route": route,
             "error": self.error,
@@ -424,6 +431,23 @@ impl App {
                     e.set_trim(start, end);
                 }
             }
+            UiMsg::SavePreset { name, settings } => {
+                if !name.trim().is_empty() {
+                    self.cfg.save_preset(&name, settings);
+                    self.cfg.ui.preset = format!("u:{}", name.trim());
+                    self.save_now();
+                }
+                self.eval(&format!("LA.presets({})", serde_json::json!(self.cfg.presets)));
+            }
+            UiMsg::DeletePreset { name } => {
+                self.cfg.delete_preset(&name);
+                self.save_now();
+                self.eval(&format!("LA.presets({})", serde_json::json!(self.cfg.presets)));
+            }
+            UiMsg::SetUi { mode, preset } => {
+                self.cfg.ui = live_audio::config::UiSettings { mode, preset };
+                self.save_due = Some(Instant::now() + Duration::from_millis(800));
+            }
             UiMsg::SetInput { name, channel } => {
                 log(format!("input changed: {name} ch {channel}"));
                 self.flush_save();
@@ -443,6 +467,11 @@ impl App {
                 }
             }
         }
+    }
+
+    fn save_now(&mut self) {
+        self.save_due = Some(Instant::now());
+        self.flush_save();
     }
 
     fn flush_save(&mut self) {

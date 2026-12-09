@@ -180,6 +180,23 @@ pub struct ProcessingSettings {
     /// Final volume after the whole chain, in dB. At most 0 dB: a boost after the
     /// limiter would push the peaks over its ceiling.
     pub output_volume_db: f32,
+    /// Positions of the simple-view knobs. The audio code does not use them: the
+    /// rack window turns them into the settings of the units below.
+    pub simple: SimpleSettings,
+}
+
+/// The two knobs of the simple view, each from 0 to 10.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct SimpleSettings {
+    pub compression: f32,
+    pub warmth: f32,
+}
+
+impl Default for SimpleSettings {
+    fn default() -> Self {
+        Self { compression: 5.0, warmth: 4.0 }
+    }
 }
 
 /// Highest output volume. See `ProcessingSettings::output_volume_db`.
@@ -197,6 +214,7 @@ impl Default for ProcessingSettings {
             saturation: Default::default(),
             limiter: Default::default(),
             output_volume_db: 0.0,
+            simple: Default::default(),
         }
     }
 }

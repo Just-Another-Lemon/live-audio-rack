@@ -54,12 +54,52 @@ impl RecordingSettings {
     }
 }
 
+/// State of the rack window that is kept between launches.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct UiSettings {
+    /// "simple" or "detailed".
+    pub mode: String,
+    /// Name of the preset that was chosen last. Empty when none.
+    pub preset: String,
+}
+
+impl Default for UiSettings {
+    fn default() -> Self {
+        Self { mode: "simple".into(), preset: String::new() }
+    }
+}
+
+/// A preset that the user saved. The built-in presets are in the rack window.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct UserPreset {
+    pub name: String,
+    pub settings: ProcessingSettings,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Config {
     pub devices: DeviceSettings,
     pub processing: ProcessingSettings,
     pub recording: RecordingSettings,
+    pub ui: UiSettings,
+    pub presets: Vec<UserPreset>,
+}
+
+impl Config {
+    /// Add a preset, or replace the one with the same name (case-insensitive).
+    pub fn save_preset(&mut self, name: &str, settings: ProcessingSettings) {
+        let name = name.trim().to_string();
+        match self.presets.iter_mut().find(|p| p.name.eq_ignore_ascii_case(&name)) {
+            Some(p) => (p.name, p.settings) = (name, settings),
+            None => self.presets.push(UserPreset { name, settings }),
+        }
+    }
+
+    pub fn delete_preset(&mut self, name: &str) {
+        self.presets.retain(|p| !p.name.eq_ignore_ascii_case(name.trim()));
+    }
 }
 
 pub fn expand_tilde(p: &str) -> PathBuf {
@@ -112,5 +152,23 @@ mod tests {
         let partial: Config = toml::from_str("[processing.warm_compressor]\nratio = 4.0\n").unwrap();
         assert_eq!(partial.processing.warm_compressor.ratio, 4.0);
         assert_eq!(partial.devices, DeviceSettings::default());
+        assert_eq!(partial.ui.mode, "simple");
+    }
+
+    #[test]
+    fn presets_save_replace_delete_and_survive_toml() {
+        let mut c = Config::default();
+        let mut s = ProcessingSettings::default();
+        s.simple.compression = 8.0;
+        c.save_preset("My voice", s.clone());
+        s.simple.compression = 2.0;
+        c.save_preset(" my VOICE ", s);
+        c.save_preset("Other", ProcessingSettings::default());
+        assert_eq!(c.presets.len(), 2);
+        assert_eq!(c.presets[0].settings.simple.compression, 2.0);
+        let back: Config = toml::from_str(&c.to_toml()).unwrap();
+        assert_eq!(back, c);
+        c.delete_preset("my voice");
+        assert_eq!(c.presets.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Other"]);
     }
 }

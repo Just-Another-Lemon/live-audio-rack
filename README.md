@@ -94,7 +94,36 @@ Build from source if you want to change the code. The install script builds the 
 
 A build from source goes to `~/Applications/Live Audio Rack.app`. To update, run `git pull` and the install script again. To uninstall, run `./scripts/uninstall.sh`.
 
-## The rack has nine units, from your microphone at the top to the call at the bottom
+## The simple view needs only three knobs
+
+The rack window opens in the simple view. It shows MA-1 at the top, VX-1 in the middle and OUT-1 at the bottom. Press **DETAILED VIEW** in VX-1 to see all units, and press **SIMPLE VIEW** to go back. The app remembers the view.
+
+### VX-1 Voice Control sets the whole rack with presets and two knobs
+
+| Control | What it does |
+|---|---|
+| PRESET | The list chooses a preset. A preset sets all units at once. It does not change INPUT or the final VOLUME, because those depend on your microphone and your call. "CHANGED" shows that you turned a knob after you chose the preset. |
+| SAVE AS… | The button saves all current settings as your own preset. Type a name and press SAVE. A preset with the same name is replaced. |
+| DELETE | The button deletes the chosen preset of your own. Click it twice. Built-in presets cannot be deleted. |
+| INPUT | The knob sets the input level. It is the same control as GAIN in PRE-1. |
+| COMPRESSION | The knob sets how even the level of your voice is, from 0 to 10. It turns both compressors: OPTO-2 about twice as much as PK-76. OPTO-2 makes the level even, and PK-76 only catches peaks. |
+| WARMTH | The knob sets how warm the voice sounds, from 0 to 10. It sets the drive and the asymmetry of TUBE-12. |
+| DETAILED VIEW / SIMPLE VIEW | The button switches between the two views. |
+
+These are the built-in presets:
+
+| Preset | Use it for |
+|---|---|
+| Clear meeting | Video calls. Medium compression and a gentle noise gate that turns the pauses down by 15 dB. |
+| Natural voice | A voice that sounds almost unprocessed. Light compression and little warmth. |
+| Podcast | Recordings and talks. Stronger compression for an even, close sound. |
+| Radio presence | A loud, dense radio sound. Strong compression and clear warmth. |
+| Noisy room | A room with hum, traffic or a fan. A higher high-pass filter and a stronger noise gate. |
+| Warm and soft | A soft, round sound for a calm voice. Light compression and a lot of warmth. |
+
+A preset turns the knobs of the units in the detailed view. You can choose a preset and then adjust single units in the detailed view.
+
+## The detailed view has nine units, from your microphone at the top to the call at the bottom
 
 The sound goes through the units from top to bottom. MA-1 shows what comes in. OUT-1 shows what goes to the call.
 
