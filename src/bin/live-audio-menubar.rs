@@ -11,6 +11,15 @@ use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
+/// Append a line to ~/Library/Logs/LiveAudio.log.
+fn log(msg: impl AsRef<str>) {
+    use std::io::Write;
+    let path = dirs::home_dir().unwrap_or_default().join("Library/Logs/LiveAudio.log");
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(f, "{} {}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"), msg.as_ref());
+    }
+}
+
 enum UserEvent {
     Menu(MenuEvent),
 }
@@ -136,12 +145,14 @@ impl App {
                     Some(o) => format!("{} (kan. {}) → {}", i.input_name, i.input_channel, o),
                     None => format!("{} (kan. {}) → vain tallennus", i.input_name, i.input_channel),
                 };
+                log(format!("engine started: {route}, latency {:.1} ms", i.est_latency_ms));
                 self.status.set_text(route);
                 e.set_bypass(!self.processing.is_checked());
                 self.engine = Some(e);
                 self.error = None;
             }
             Err(err) => {
+                log(format!("engine failed: {err:#}"));
                 self.status.set_text(format!("Virhe: {err:#}"));
                 self.error = Some(format!("{err:#}"));
             }
@@ -150,10 +161,14 @@ impl App {
     }
 
     fn toggle_record(&mut self) {
-        let Some(e) = self.engine.as_mut() else { return };
+        let Some(e) = self.engine.as_mut() else {
+            log("record clicked but engine is not running");
+            return;
+        };
         if e.is_recording() {
             match e.stop_recording() {
                 Ok(Some((p, secs))) => {
+                    log(format!("recording saved: {:.1} s, {} + {}", secs, p.raw.display(), p.processed.display()));
                     self.last_saved = Some(format!(
                         "Tallennettu {:.0} s: {}",
                         secs,
@@ -161,10 +176,19 @@ impl App {
                     ));
                 }
                 Ok(None) => {}
-                Err(err) => self.last_saved = Some(format!("Tallennusvirhe: {err:#}")),
+                Err(err) => {
+                    log(format!("stop recording failed: {err:#}"));
+                    self.last_saved = Some(format!("Tallennusvirhe: {err:#}"));
+                }
             }
-        } else if let Err(err) = e.start_recording() {
-            self.last_saved = Some(format!("Nauhoitus ei alkanut: {err:#}"));
+        } else {
+            match e.start_recording() {
+                Ok(p) => log(format!("recording started: {}", p.raw.display())),
+                Err(err) => {
+                    log(format!("start recording failed: {err:#}"));
+                    self.last_saved = Some(format!("Nauhoitus ei alkanut: {err:#}"));
+                }
+            }
         }
         self.refresh();
     }
@@ -210,6 +234,7 @@ impl App {
 
     fn handle_menu(&mut self, ev: MenuEvent) -> bool {
         let id = ev.id();
+        log(format!("menu event: {:?}", id));
         if id == self.record.id() {
             self.toggle_record();
         } else if id == self.processing.id() {
@@ -247,6 +272,7 @@ fn main() {
         let _ = proxy.lock().unwrap().send_event(UserEvent::Menu(ev));
     })));
 
+    log("app launched");
     let mut app = App::new();
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(100));
