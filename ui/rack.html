@@ -77,13 +77,6 @@ body.mouse .knob:focus-visible{outline:none}
 <select id="inCh" class="sel" aria-label="Input channel"></select>
 </div>
 </div>
-<div class="groove" aria-hidden="true"></div>
-<div class="mcol">
-<div id="vuOut"></div>
-<div class="mrow">
-<div class="val" id="outDev" aria-label="Output device (locked)" style="grid-column:span 2;height:28px;padding:0 8px;border-radius:3px;border:1px solid #2f2b26;background:#161412;color:#cfc4ab;display:flex;align-items:center;gap:6px"></div>
-</div>
-</div>
 <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:12px;align-self:center">
 <button id="rec" aria-label="Start recording" aria-pressed="false"></button>
 <div class="val" id="recTime" style="font-size:22px;color:#8f8573">00:00</div>
@@ -167,7 +160,21 @@ body.mouse .knob:focus-visible{outline:none}
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 </section>
 
-<p class="val" style="margin:4px 0 0;color:#8f8573;text-align:center">Drag a knob up or down · scroll wheel · arrow keys · double-click resets to default · Shift = fine adjust</p>
+<section class="unit" style="gap:28px;padding:28px 18px;align-items:center;background:linear-gradient(180deg,#2a2724,#1c1a18)">
+<div class="screws"><div class="screw"></div><div class="screw"></div></div>
+<div class="name"><div class="model" style="color:#f0b75a">OUT-1</div><div class="lbl" style="margin-top:8px;color:#a59a85">OUTPUT STAGE<br>FINAL VOLUME</div></div>
+<div class="mcol">
+<div id="vuOut"></div>
+<div class="mrow">
+<div class="val" id="outDev" aria-label="Output device (locked)" style="grid-column:span 2;height:28px;padding:0 8px;border-radius:3px;border:1px solid #2f2b26;background:#161412;color:#cfc4ab;display:flex;align-items:center;gap:6px"></div>
+</div>
+</div>
+<div class="knobs" style="justify-content:center" data-knobs="vol:110:black"></div>
+<div class="val" style="width:190px;color:#8f8573;line-height:1.6">The last step before the "Live Audio Rack" microphone. 0 dB sends the limiter's level as it is. Turn left to send less.</div>
+<div class="screws"><div class="screw"></div><div class="screw"></div></div>
+</section>
+
+<p class="val" style="margin:4px 0 0;color:#8f8573;text-align:center">Drag a knob up or down · arrow keys · double-click resets to default · Shift = fine adjust</p>
 </div>
 
 <script>
@@ -190,7 +197,8 @@ const P = {
   drive: {path:'saturation.drive_db',min:0,max:12,def:4,u:' dB',d:1,l:'DRIVE'},
   asym:  {path:'saturation.asymmetry',min:0,max:0.5,def:0.15,u:'',d:2,l:'ASYMMETRY'},
   ceil:  {path:'limiter.ceiling_db',min:-6,max:0,def:-1,u:' dBFS',d:1,l:'CEILING'},
-  lRel:  {path:'limiter.release_ms',min:10,max:300,def:60,log:1,u:' ms',d:0,l:'RELEASE'}
+  lRel:  {path:'limiter.release_ms',min:10,max:300,def:60,log:1,u:' ms',d:0,l:'RELEASE'},
+  vol:   {path:'output_volume_db',min:-30,max:0,def:0,u:' dB',d:1,l:'VOLUME'}
 };
 const UNIT_PATH = {input:'preamp_enabled',peak:'peak_compressor.enabled',warm:'warm_compressor.enabled',sat:'saturation.enabled',lim:'limiter.enabled'};
 
@@ -224,7 +232,7 @@ document.querySelectorAll('[data-knobs]').forEach(box => {
     btn.addEventListener('pointermove', e => { if(drag) set(drag.n+(drag.y-e.clientY)/(e.shiftKey?700:180)); });
     btn.addEventListener('pointerup', () => drag=null);
     btn.addEventListener('pointercancel', () => drag=null);
-    btn.addEventListener('wheel', e => { if(!S) return; e.preventDefault(); set(norm(id,get(P[id].path))-e.deltaY*(e.shiftKey?0.0004:0.0015)); }, {passive:false});
+    // No scroll wheel: scrolling the rack must never turn a knob by accident.
     btn.addEventListener('dblclick', () => S && set(norm(id,P[id].def)));
     btn.addEventListener('keydown', e => {
       if(!S) return; const st=e.shiftKey?0.005:0.025, n=norm(id,get(P[id].path));

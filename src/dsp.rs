@@ -153,7 +153,13 @@ pub struct ProcessingSettings {
     pub warm_compressor: WarmCompressorSettings,
     pub saturation: SaturationSettings,
     pub limiter: LimiterSettings,
+    /// Final volume after the whole chain, in dB. At most 0 dB: a boost after the
+    /// limiter would push the peaks over its ceiling.
+    pub output_volume_db: f32,
 }
+
+/// Highest output volume. See `ProcessingSettings::output_volume_db`.
+pub const MAX_OUTPUT_VOLUME_DB: f32 = 0.0;
 
 impl Default for ProcessingSettings {
     fn default() -> Self {
@@ -165,6 +171,7 @@ impl Default for ProcessingSettings {
             warm_compressor: Default::default(),
             saturation: Default::default(),
             limiter: Default::default(),
+            output_volume_db: 0.0,
         }
     }
 }
@@ -461,6 +468,10 @@ pub struct Reduction {
     pub limiter: f32,
 }
 
+fn out_vol(s: &ProcessingSettings) -> f32 {
+    db_to_lin(s.output_volume_db.min(MAX_OUTPUT_VOLUME_DB))
+}
+
 #[derive(Debug, Clone)]
 pub struct Chain {
     sample_rate: f32,
@@ -468,6 +479,9 @@ pub struct Chain {
     input_gain: f32,
     gain_now: f32,
     gain_coef: f32,
+    /// Target output volume and the smoothed volume in use.
+    out_gain: f32,
+    out_now: f32,
     hpf: Biquad,
     peak: Option<PeakCompressor>,
     warm: Option<WarmCompressor>,
@@ -483,6 +497,8 @@ impl Chain {
             input_gain,
             gain_now: input_gain,
             gain_coef: time_coef(10.0, sample_rate),
+            out_gain: out_vol(s),
+            out_now: out_vol(s),
             hpf: Biquad::highpass(if s.preamp_enabled { s.highpass_hz } else { 0.0 }, sample_rate),
             peak: s.peak_compressor.enabled.then(|| PeakCompressor::new(&s.peak_compressor, sample_rate)),
             warm: s.warm_compressor.enabled.then(|| WarmCompressor::new(&s.warm_compressor, sample_rate)),
@@ -496,6 +512,7 @@ impl Chain {
     pub fn update(&mut self, s: &ProcessingSettings) {
         let sr = self.sample_rate;
         self.input_gain = if s.preamp_enabled { db_to_lin(s.input_gain_db) } else { 1.0 };
+        self.out_gain = out_vol(s);
         self.hpf.set_highpass(if s.preamp_enabled { s.highpass_hz } else { 0.0 }, sr);
         fn upd<T>(slot: &mut Option<T>, enabled: bool, make: impl FnOnce() -> T, update: impl FnOnce(&mut T)) {
             match (enabled, slot.as_mut()) {
@@ -526,7 +543,8 @@ impl Chain {
         if let Some(l) = &mut self.lim {
             y = l.process(y);
         }
-        y
+        self.out_now = self.gain_coef * self.out_now + (1.0 - self.gain_coef) * self.out_gain;
+        y * self.out_now
     }
 
     pub fn reduction(&self) -> Reduction {
@@ -689,6 +707,23 @@ mod tests {
             max = max.max(c.process(x * env).abs());
         }
         assert!(max <= ceiling + 1e-6, "peak {} dBFS over ceiling", lin_to_db(max));
+    }
+
+    #[test]
+    fn output_volume_scales_the_end_of_the_chain_and_never_boosts() {
+        let mut s = ProcessingSettings::default();
+        let x = sine(1000.0, 0.9, 1.0);
+        let run = |s: &ProcessingSettings| {
+            let mut c = Chain::new(s, SR);
+            let out: Vec<f32> = x.iter().map(|&v| c.process(v)).collect();
+            peak(&out[(SR as usize / 2)..])
+        };
+        let full = run(&s);
+        s.output_volume_db = -6.0;
+        let half = run(&s);
+        assert!((lin_to_db(half) - lin_to_db(full) + 6.0).abs() < 0.1, "{} vs {}", half, full);
+        s.output_volume_db = 12.0; // a hand-edited config cannot boost past the ceiling
+        assert!(run(&s) <= db_to_lin(s.limiter.ceiling_db) + 1e-6);
     }
 
     #[test]
