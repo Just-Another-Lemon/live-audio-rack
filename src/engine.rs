@@ -92,6 +92,9 @@ fn find_device(needle: &str, want_input: bool) -> Result<Device> {
 #[derive(Default)]
 struct Shared {
     recording: AtomicBool,
+    /// When true the live output gets the unprocessed signal (A/B comparison).
+    /// Recording is not affected: the processed track is always processed.
+    bypass: AtomicBool,
     peak_in: AtomicU32,
     peak_out: AtomicU32,
     gr_peak: AtomicU32,
@@ -351,6 +354,7 @@ impl Engine {
             let mut pin = 0.0f32;
             let mut pout = 0.0f32;
             let rec = sh.recording.load(Ordering::Acquire);
+            let bypass = sh.bypass.load(Ordering::Relaxed);
             let mut dropped = 0u64;
             for frame in data.chunks_exact(nch) {
                 let x = frame[ch];
@@ -358,7 +362,7 @@ impl Engine {
                 pin = pin.max(x.abs());
                 pout = pout.max(y.abs());
                 if has_output {
-                    let _ = out_prod.try_push(y);
+                    let _ = out_prod.try_push(if bypass { x } else { y });
                 }
                 if rec && rec_prod.try_push((x, y)).is_err() {
                     dropped += 1;
@@ -488,6 +492,10 @@ impl Engine {
         let (tx, rx) = mpsc::channel();
         self.rec_tx.send(RecCmd::Stop(tx)).map_err(|_| anyhow!("recorder thread stopped"))?;
         Ok(rx.recv_timeout(Duration::from_secs(10)).map_err(|_| anyhow!("recorder did not answer"))?)
+    }
+
+    pub fn set_bypass(&self, on: bool) {
+        self.shared.bypass.store(on, Ordering::Relaxed);
     }
 
     pub fn meters(&self) -> Meters {
