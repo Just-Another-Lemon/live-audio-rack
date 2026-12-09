@@ -94,7 +94,7 @@ Build from source if you want to change the code. The install script builds the 
 
 A build from source goes to `~/Applications/Live Audio Rack.app`. To update, run `git pull` and the install script again. To uninstall, run `./scripts/uninstall.sh`.
 
-## The rack has nine units, from your microphone at the top to the call at the bottom
+## The rack has ten units, from your microphone at the top to the call at the bottom
 
 The sound goes through the units from top to bottom. MA-1 shows what comes in. OUT-1 shows what goes to the call.
 
@@ -140,6 +140,21 @@ To use the sampler, press REC, say a few sentences and press STOP. Then press PL
 |---|---|
 | GAIN | Gain sets the level before all processing, from −12 to +24 dB. Turn it up if the INPUT level is low. |
 | HIGH-PASS | The filter removes sound below this frequency, from 20 to 300 Hz. It removes desk knocks, hum and breath noise. 80 to 100 Hz suits most voices. |
+
+### NR-1 AI Noise Reduction removes steady background noise
+
+NR-1 uses a small AI model that runs on your Mac. It removes noise such as a fan, an air conditioner, keyboard clicks, traffic and room echo, also while you speak. No audio leaves your Mac. NR-1 is off when you install the app.
+
+NR-1 does not remove another person's voice, for example a child who shouts in the same room. The models are trained to keep all human speech.
+
+| Control | What it does |
+|---|---|
+| MODEL | The buttons choose the model. DEEPFILTER (DeepFilterNet3) keeps the full sound band. HUSH works at 16 kHz, so the cleaned voice has no sound above 8 kHz and can sound duller. Compare both with the sampler. |
+| REDUCTION | Reduction sets the most that the model may turn the noise down, from 6 dB to FULL. A lower value leaves a little natural room sound and can sound more natural. |
+| Status light | The light shows OFF, LOADING, ACTIVE or ERROR. The model loads in about one second when you turn NR-1 on. |
+| DELAY and CPU | The display shows how much NR-1 delays the sound, about 50 ms, and how much of one processor core it uses, about 5 to 15 %. |
+
+NR-1 comes before GATE-1. When NR-1 removes the noise, the gate can use a lower threshold and cuts fewer quiet words.
 
 ### GATE-1 Noise Gate turns the background down while you do not speak
 
@@ -273,6 +288,7 @@ live-audio config show                 # show the settings in use
 
 ## How it works
 
+- NR-1 runs its model in a separate thread, so a slow model frame cannot stop the audio. The model and the sample rate conversion run there, and the audio thread only moves samples through two ring buffers. The models are DeepFilterNet3 (MIT or Apache 2.0) and Hush by Weya AI (Apache 2.0).
 - The app is written in Rust. It uses Core Audio, the macOS audio system, directly and through the `cpal` library.
 - The driver in `driver/` is a small Core Audio plug-in in C. It creates two devices that share one buffer: the visible "Live Audio Rack" microphone and a hidden output that only the app writes to. The design is in `docs/driver-study.md`.
 - The audio processing never allocates memory, waits for a lock or touches the disk. A separate thread writes the recordings.
@@ -283,6 +299,7 @@ live-audio config show                 # show the settings in use
 ## Known limits
 
 - Call apps have their own noise suppression and level control. They can change the processed voice a little. In Google Meet and Zoom you can turn these off in the audio settings.
+- NR-1 adds about 50 ms of delay to the call while it is on. A gate or the other units add no delay.
 - The app processes one input channel and sends mono audio. A stereo microphone is used as one channel.
 
 ## Develop and test
