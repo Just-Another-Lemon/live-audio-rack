@@ -99,9 +99,6 @@ struct Shared {
     peak_in: AtomicU32,
     peak_out: AtomicU32,
     gr_gate: AtomicU32,
-    nr_status: AtomicU32,
-    nr_load: AtomicU32,
-    nr_delay: AtomicU32,
     gr_peak: AtomicU32,
     gr_warm: AtomicU32,
     gr_lim: AtomicU32,
@@ -146,10 +143,6 @@ pub struct Meters {
     pub in_peak_db: f32,
     pub out_peak_db: f32,
     pub gr_gate_db: f32,
-    pub nr: crate::denoise::DenoiseStatus,
-    /// Share of one processor core that the noise reduction model uses.
-    pub nr_load: f32,
-    pub nr_delay_ms: f32,
     pub gr_peak_db: f32,
     pub gr_warm_db: f32,
     pub gr_limiter_db: f32,
@@ -452,7 +445,6 @@ impl Engine {
                 store_max(&sh.peak_out, pout);
                 let r = chain.reduction();
                 store_f32(&sh.gr_gate, r.gate);
-                store_nr(&sh, &chain);
                 store_f32(&sh.gr_peak, r.peak);
                 store_f32(&sh.gr_warm, r.warm);
                 store_f32(&sh.gr_lim, r.limiter);
@@ -779,7 +771,6 @@ impl Engine {
             store_max(&sh.peak_out, if raw { pin } else { pout });
             let r = chain.reduction();
             store_f32(&sh.gr_gate, r.gate);
-            store_nr(&sh, &chain);
             store_f32(&sh.gr_peak, r.peak);
             store_f32(&sh.gr_warm, r.warm);
             store_f32(&sh.gr_lim, r.limiter);
@@ -830,14 +821,6 @@ impl Engine {
             in_peak_db: take(&s.peak_in),
             out_peak_db: take(&s.peak_out),
             gr_gate_db: load_f32(&s.gr_gate),
-            nr: match s.nr_status.load(Ordering::Relaxed) {
-                1 => crate::denoise::DenoiseStatus::Loading,
-                2 => crate::denoise::DenoiseStatus::Active,
-                3 => crate::denoise::DenoiseStatus::Error,
-                _ => crate::denoise::DenoiseStatus::Off,
-            },
-            nr_load: load_f32(&s.nr_load),
-            nr_delay_ms: load_f32(&s.nr_delay),
             gr_peak_db: load_f32(&s.gr_peak),
             gr_warm_db: load_f32(&s.gr_warm),
             gr_limiter_db: load_f32(&s.gr_lim),
@@ -895,18 +878,4 @@ impl Drop for Engine {
             let _ = t.join();
         }
     }
-}
-
-fn store_nr(sh: &Shared, chain: &Chain) {
-    use crate::denoise::DenoiseStatus as D;
-    let i = chain.denoise_info();
-    let st = match i.status {
-        D::Off => 0,
-        D::Loading => 1,
-        D::Active => 2,
-        D::Error => 3,
-    };
-    sh.nr_status.store(st, Ordering::Relaxed);
-    store_f32(&sh.nr_load, i.load);
-    store_f32(&sh.nr_delay, i.delay_ms);
 }

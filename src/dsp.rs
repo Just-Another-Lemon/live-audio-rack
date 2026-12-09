@@ -172,7 +172,6 @@ pub struct ProcessingSettings {
     pub input_gain_db: f32,
     /// High-pass cutoff in Hz. 0 disables the filter.
     pub highpass_hz: f32,
-    pub denoise: crate::denoise::DenoiseSettings,
     pub gate: GateSettings,
     pub peak_compressor: PeakCompressorSettings,
     pub warm_compressor: WarmCompressorSettings,
@@ -192,7 +191,6 @@ impl Default for ProcessingSettings {
             preamp_enabled: true,
             input_gain_db: 0.0,
             highpass_hz: 80.0,
-            denoise: Default::default(),
             gate: Default::default(),
             peak_compressor: Default::default(),
             warm_compressor: Default::default(),
@@ -582,7 +580,7 @@ fn out_vol(s: &ProcessingSettings) -> f32 {
     db_to_lin(s.output_volume_db.min(MAX_OUTPUT_VOLUME_DB))
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Chain {
     sample_rate: f32,
     /// Target input gain and the smoothed gain in use (no zipper noise on knob moves).
@@ -593,7 +591,6 @@ pub struct Chain {
     out_gain: f32,
     out_now: f32,
     hpf: Biquad,
-    denoise: Option<Box<dyn crate::denoise::NoiseReducer>>,
     gate: Option<Gate>,
     peak: Option<PeakCompressor>,
     warm: Option<WarmCompressor>,
@@ -612,7 +609,6 @@ impl Chain {
             out_gain: out_vol(s),
             out_now: out_vol(s),
             hpf: Biquad::highpass(if s.preamp_enabled { s.highpass_hz } else { 0.0 }, sample_rate),
-            denoise: crate::denoise::make(&s.denoise, sample_rate),
             gate: s.gate.enabled.then(|| Gate::new(&s.gate, sample_rate)),
             peak: s.peak_compressor.enabled.then(|| PeakCompressor::new(&s.peak_compressor, sample_rate)),
             warm: s.warm_compressor.enabled.then(|| WarmCompressor::new(&s.warm_compressor, sample_rate)),
@@ -635,9 +631,6 @@ impl Chain {
                 (false, _) => *slot = None,
             }
         }
-        if let Some(d) = &mut self.denoise {
-            d.update(&s.denoise);
-        }
         upd(&mut self.gate, s.gate.enabled, || Gate::new(&s.gate, sr), |c| c.update(&s.gate, sr));
         upd(&mut self.peak, s.peak_compressor.enabled, || PeakCompressor::new(&s.peak_compressor, sr), |c| c.update(&s.peak_compressor, sr));
         upd(&mut self.warm, s.warm_compressor.enabled, || WarmCompressor::new(&s.warm_compressor, sr), |c| c.update(&s.warm_compressor, sr));
@@ -649,9 +642,6 @@ impl Chain {
     pub fn process(&mut self, x: f32) -> f32 {
         self.gain_now = self.gain_coef * self.gain_now + (1.0 - self.gain_coef) * self.input_gain;
         let mut y = self.hpf.process(x * self.gain_now);
-        if let Some(d) = &mut self.denoise {
-            y = d.process(y);
-        }
         if let Some(g) = &mut self.gate {
             y = g.process(y);
         }
@@ -669,13 +659,6 @@ impl Chain {
         }
         self.out_now = self.gain_coef * self.out_now + (1.0 - self.gain_coef) * self.out_gain;
         y * self.out_now
-    }
-
-    pub fn denoise_info(&self) -> crate::denoise::DenoiseInfo {
-        self.denoise.as_ref().map_or(
-            crate::denoise::DenoiseInfo { status: crate::denoise::DenoiseStatus::Off, load: 0.0, delay_ms: 0.0, underruns: 0 },
-            |d| d.info(),
-        )
     }
 
     pub fn reduction(&self) -> Reduction {

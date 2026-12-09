@@ -33,9 +33,7 @@ body.mouse .knob:focus-visible{outline:none}
 .led{width:12px;height:12px;border-radius:50%;box-shadow:inset 0 1px 2px rgba(0,0,0,.6);background:#2a2622;flex:none}
 .ledrow{display:flex;gap:6px;padding:10px;border-radius:3px}
 .bypass{display:flex;flex-direction:column;align-items:center;gap:8px;background:transparent;border:0;cursor:pointer;min-width:64px;padding:8px;color:inherit}
-.bypass:focus-visible,.btn:focus-visible,#rec:focus-visible,.nrModel:focus-visible{outline:2px solid #f0b75a}
-.nrModel{font-family:var(--cond);font-size:11px;letter-spacing:.08em;padding:8px 10px;border-radius:3px;border:1px solid #0d0912;background:linear-gradient(180deg,#4a3d5c,#2e2538);color:#cfc3dd;cursor:pointer;box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
-.nrModel.sel{background:linear-gradient(180deg,#1b1422,#2a2133);color:#ecd9ff;box-shadow:inset 0 2px 4px rgba(0,0,0,.6)}
+.bypass:focus-visible,.btn:focus-visible,#rec:focus-visible{outline:2px solid #f0b75a}
 .key{background:linear-gradient(180deg,#2a2723,#141210);box-shadow:0 3px 0 #050404,inset 0 1px 0 rgba(255,255,255,.1)}
 .key:active,.key.down{box-shadow:0 1px 0 #050404,inset 0 2px 6px rgba(0,0,0,.7)}
 .key:active>*,.key.down>*{transform:translateY(2px)}
@@ -122,26 +120,6 @@ body.mouse .knob:focus-visible{outline:none}
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 </section>
 
-<section class="unit" style="background:linear-gradient(180deg,#3a2f4a,#271f33);color:#ece6f3" data-unit="nr">
-<div class="screws"><div class="screw"></div><div class="screw"></div></div>
-<div class="name"><div class="model" style="color:#cdb4f0">NR-1</div><div class="lbl" style="margin-top:8px;color:#cfc3dd">AI NOISE REDUCTION<br>FAN · KEYBOARD · ROOM</div></div>
-<div style="display:flex;flex-direction:column;align-items:center;gap:8px">
-<div class="lbl" style="color:#cfc3dd">MODEL</div>
-<div style="display:flex;gap:6px" role="group" aria-label="Noise reduction model">
-<button class="nrModel" data-m="deepfilter" aria-pressed="true">DEEPFILTER</button>
-<button class="nrModel" data-m="hush" aria-pressed="false">HUSH</button>
-</div>
-<div class="lbl" id="nrHint" style="color:#a99bbb;font-size:10px;letter-spacing:.06em">FULL BAND · 48 kHz</div>
-</div>
-<div class="knobs" style="gap:40px" data-knobs="nrRed:84:black"></div>
-<div style="display:flex;flex-direction:column;align-items:center;gap:10px;min-width:120px">
-<div style="display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:3px;background:#140f1a"><span class="led" id="nrLed"></span><span class="lbl" id="nrTxt" style="color:#cfc3dd">OFF</span></div>
-<div class="lbl" style="color:#cfc3dd" id="nrStat">DELAY — · CPU —</div>
-</div>
-<button class="bypass"><span class="led"></span><span class="lbl"></span></button>
-<div class="screws"><div class="screw"></div><div class="screw"></div></div>
-</section>
-
 <section class="unit" style="background:linear-gradient(180deg,#24403d,#17302d);color:#e6efe9" data-unit="gate">
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 <div class="name"><div class="model" style="color:#9fe0c8">GATE-1</div><div class="lbl" style="margin-top:8px;color:#bcd3c8">NOISE GATE<br>OPENS WHEN YOU SPEAK</div></div>
@@ -219,7 +197,6 @@ body.mouse .knob:focus-visible{outline:none}
 const P = {
   gain:  {path:'input_gain_db',min:-12,max:24,def:0,u:' dB',d:1,l:'GAIN'},
   hpf:   {path:'highpass_hz',min:20,max:300,def:80,log:1,u:' Hz',d:0,l:'HIGH-PASS'},
-  nrRed: {path:'denoise.reduction_db',min:6,max:100,def:100,log:1,u:' dB',d:0,l:'REDUCTION',maxTxt:'FULL'},
   gThr:  {path:'gate.threshold_db',min:-80,max:-10,def:-50,u:' dB',d:1,l:'THRESHOLD'},
   gRange:{path:'gate.range_db',min:0,max:60,def:30,u:' dB',d:0,l:'RANGE'},
   gAtk:  {path:'gate.attack_ms',min:0.1,max:20,def:1,log:1,u:' ms',d:1,l:'ATTACK'},
@@ -242,7 +219,7 @@ const P = {
   lRel:  {path:'limiter.release_ms',min:10,max:300,def:60,log:1,u:' ms',d:0,l:'RELEASE'},
   vol:   {path:'output_volume_db',min:-30,max:0,def:0,u:' dB',d:1,l:'VOLUME'}
 };
-const UNIT_PATH = {input:'preamp_enabled',nr:'denoise.enabled',gate:'gate.enabled',peak:'peak_compressor.enabled',warm:'warm_compressor.enabled',sat:'saturation.enabled',lim:'limiter.enabled'};
+const UNIT_PATH = {input:'preamp_enabled',gate:'gate.enabled',peak:'peak_compressor.enabled',warm:'warm_compressor.enabled',sat:'saturation.enabled',lim:'limiter.enabled'};
 
 let S = null; // ProcessingSettings mirror
 const send = m => window.ipc && window.ipc.postMessage(JSON.stringify(m));
@@ -251,7 +228,7 @@ const put = (p,v) => { const ks=p.split('.'), last=ks.pop(); ks.reduce((o,k)=>o[
 const clamp = x => x<0?0:x>1?1:x;
 const norm = (id,v) => { const p=P[id]; v=Math.min(p.max,Math.max(p.min,v)); return p.log?Math.log(v/p.min)/Math.log(p.max/p.min):(v-p.min)/(p.max-p.min); };
 const denorm = (id,n) => { const p=P[id]; return p.log?p.min*Math.pow(p.max/p.min,n):p.min+n*(p.max-p.min); };
-const fmt = (id,v) => { if(P[id].maxTxt && v>=P[id].max-0.05) return P[id].maxTxt; let s=v.toFixed(P[id].d); if(v<0) s='−'+s.slice(1); return s+P[id].u; };
+const fmt = (id,v) => { let s=v.toFixed(P[id].d); if(v<0) s='−'+s.slice(1); return s+P[id].u; };
 
 // Settings go to Rust at most once per animation frame.
 let pending = false;
@@ -353,11 +330,6 @@ function leds(el,steps,cols){ el.innerHTML=steps.map(()=>'<span class="led"></sp
 const ledP=leds(document.getElementById('ledsPeak'),[1,2,3,4,6,8,10,12,16,20],['#7bd35a','#7bd35a','#7bd35a','#7bd35a','#e9d33c','#e9d33c','#e9d33c','#f08a24','#f08a24','#e2382b']);
 const ledL=leds(document.getElementById('ledsLim'),[0.5,1,2,3,4,6],['#7bd35a','#7bd35a','#e9d33c','#e9d33c','#f08a24','#e2382b']);
 const tubes=[...document.querySelectorAll('.tube')];
-const nrLed=document.getElementById('nrLed'), nrTxt=document.getElementById('nrTxt'), nrStat=document.getElementById('nrStat'), nrHint=document.getElementById('nrHint');
-const nrBtns=[...document.querySelectorAll('.nrModel')];
-function drawModel(){ if(!S) return; const m=S.denoise.model; nrBtns.forEach(b=>{ const on=b.dataset.m===m; b.classList.toggle('sel',on); b.setAttribute('aria-pressed',on); });
-  setText(nrHint, m==='hush'?'VOICE BAND · 16 kHz':'FULL BAND · 48 kHz'); }
-nrBtns.forEach(b=>b.addEventListener('click',()=>{ if(!S) return; S.denoise.model=b.dataset.m; drawModel(); changed(); }));
 const gateLed=document.getElementById('gateLed'), gateTxt=document.getElementById('gateTxt'), grGate=document.getElementById('grGate');
 
 // Ballistics: VU needles integrate (~300 ms), GR readouts follow quickly.
@@ -502,7 +474,7 @@ inCh.addEventListener('change',()=>send({t:'set_input',name:inDev.value,channel:
 window.LA = {
   init(st){
     S=st.settings; proc=!st.bypass; drawProc();
-    Object.keys(P).forEach(drawKnob); drawUnits(); drawCeiling(); drawModel();
+    Object.keys(P).forEach(drawKnob); drawUnits(); drawCeiling();
     document.getElementById('route').innerHTML=st.route;
     drawDevices(st);
     const err=document.getElementById('err'); err.textContent=st.error||''; err.style.display=st.error?'block':'none';
@@ -523,11 +495,6 @@ window.LA = {
     nOut.style.transform=`rotate(${dbDeg(B.out)}deg)`;
     nGr.style.transform=`rotate(${vuDeg(-B.grW)}deg)`;
     grWarmLbl.textContent='GR '+B.grW.toFixed(1)+' dB';
-    const nr=m.nr||{s:'off'}, nrOn=S&&S.denoise&&S.denoise.enabled;
-    const nrCol={active:'radial-gradient(circle at 40% 35%,#ecd9ff,#a46be8 60%,#4a2380)',loading:'radial-gradient(circle at 40% 35%,#ffe9b0,#e0a52a 60%,#6b4a08)',error:'radial-gradient(circle at 40% 35%,#ffb0a0,#d8442a 60%,#5a1408)'};
-    nrLed.style.background=nrOn?(nrCol[nr.s]||''):'';
-    setText(nrTxt,!nrOn?'OFF':nr.s==='loading'?'LOADING':nr.s==='error'?'ERROR':nr.s==='active'?'ACTIVE':'STARTING');
-    setText(nrStat,nrOn&&nr.s==='active'?'DELAY '+Math.round(nr.delay)+' ms · CPU '+Math.round(nr.load*100)+' %':'DELAY — · CPU —');
     // The gate counts as open while it turns the sound down by less than 3 dB.
     const gOn=S&&S.gate&&S.gate.enabled, gOpen=gOn&&B.grG<3;
     gateLed.style.background=gOpen?'radial-gradient(circle at 40% 35%,#c6ff9a,#4fbf2a 60%,#1d5a0a)':'';

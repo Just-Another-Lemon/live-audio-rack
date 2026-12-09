@@ -333,7 +333,6 @@ impl App {
             "in": m.in_peak_db.max(-90.0),
             "out": m.out_peak_db.max(-90.0),
             "grG": m.gr_gate_db,
-            "nr": { "s": m.nr, "load": m.nr_load, "delay": m.nr_delay_ms },
             "grP": m.gr_peak_db,
             "grW": m.gr_warm_db,
             "grL": m.gr_limiter_db,
@@ -587,8 +586,6 @@ impl App {
 }
 
 fn main() {
-    // NR-1: only the menu bar app links the AI models.
-    live_audio::denoise::install();
     let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     event_loop.set_activation_policy(ActivationPolicy::Accessory);
     let proxy = event_loop.create_proxy();
