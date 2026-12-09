@@ -190,6 +190,14 @@ body.simple .detail{display:none}
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 </section>
 
+<section class="unit detail" style="background:linear-gradient(180deg,#4f5a52,#38423b);color:#eef0e8" data-unit="eq">
+<div class="screws"><div class="screw"></div><div class="screw"></div></div>
+<div class="name"><div class="model" style="color:#e8dcb8">EQ-3</div><div class="lbl" style="margin-top:8px;color:#d0d6cc">THREE-BAND EQUALIZER<br>GENTLE · ±6 dB</div></div>
+<div class="knobs" data-knobs="eLow:84:red eMid:84:cream eHigh:84:chrome"></div>
+<button class="bypass"><span class="led"></span><span class="lbl"></span></button>
+<div class="screws"><div class="screw"></div><div class="screw"></div></div>
+</section>
+
 <section class="unit detail" style="background:linear-gradient(180deg,#23303d,#17202a);color:#e4e8ec" data-unit="lim">
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 <div class="name"><div class="model" style="color:#9fc3e0">LIM-1</div><div class="lbl" style="margin-top:8px;color:#b8c4cf">LIMITER · CEILING</div></div>
@@ -246,11 +254,14 @@ const P = {
   wRelS: {path:'warm_compressor.release_slow_ms',min:300,max:3000,def:1500,log:1,u:' ms',d:0,l:'MEMORY'},
   drive: {path:'saturation.drive_db',min:0,max:12,def:4,u:' dB',d:1,l:'DRIVE'},
   asym:  {path:'saturation.asymmetry',min:0,max:0.5,def:0.15,u:'',d:2,l:'ASYMMETRY'},
+  eLow:  {path:'eq.low_db',min:-6,max:6,def:0,u:' dB',d:1,l:'LOW · 100 Hz',sign:1},
+  eMid:  {path:'eq.mid_db',min:-6,max:6,def:0,u:' dB',d:1,l:'MID · 1.2 kHz',sign:1},
+  eHigh: {path:'eq.high_db',min:-6,max:6,def:0,u:' dB',d:1,l:'HIGH · 8 kHz',sign:1},
   ceil:  {path:'limiter.ceiling_db',min:-6,max:0,def:-1,u:' dBFS',d:1,l:'CEILING'},
   lRel:  {path:'limiter.release_ms',min:10,max:300,def:60,log:1,u:' ms',d:0,l:'RELEASE'},
   vol:   {path:'output_volume_db',min:-30,max:0,def:0,u:' dB',d:1,l:'VOLUME'}
 };
-const UNIT_PATH = {input:'preamp_enabled',gate:'gate.enabled',peak:'peak_compressor.enabled',warm:'warm_compressor.enabled',sat:'saturation.enabled',lim:'limiter.enabled'};
+const UNIT_PATH = {input:'preamp_enabled',gate:'gate.enabled',peak:'peak_compressor.enabled',warm:'warm_compressor.enabled',sat:'saturation.enabled',eq:'eq.enabled',lim:'limiter.enabled'};
 
 let S = null; // ProcessingSettings mirror
 const send = m => window.ipc && window.ipc.postMessage(JSON.stringify(m));
@@ -259,7 +270,7 @@ const put = (p,v) => { const ks=p.split('.'), last=ks.pop(); ks.reduce((o,k)=>o[
 const clamp = x => x<0?0:x>1?1:x;
 const norm = (id,v) => { const p=P[id]; v=Math.min(p.max,Math.max(p.min,v)); return p.log?Math.log(v/p.min)/Math.log(p.max/p.min):(v-p.min)/(p.max-p.min); };
 const denorm = (id,n) => { const p=P[id]; return p.log?p.min*Math.pow(p.max/p.min,n):p.min+n*(p.max-p.min); };
-const fmt = (id,v) => { let s=v.toFixed(P[id].d); if(v<0) s='−'+s.slice(1); return s+P[id].u; };
+const fmt = (id,v) => { let s=v.toFixed(P[id].d); if(+s===0) s=(0).toFixed(P[id].d); if(+s<0) s='−'+s.slice(1); else if(P[id].sign&&+s>0) s='+'+s; return s+P[id].u; };
 
 // Settings go to Rust at most once per animation frame.
 let pending = false, applying = false;
@@ -322,12 +333,12 @@ const MACRO={
 // Built-in presets set every unit. They never change INPUT or the final VOLUME,
 // because those depend on the microphone and the call.
 const BUILTIN=[
-  {name:'Clear meeting', comp:5, warm:3, set:{highpass_hz:90, gate:{enabled:true,threshold_db:-55,range_db:15,hold_ms:200,release_ms:250}}},
+  {name:'Clear meeting', comp:5, warm:3, set:{highpass_hz:90, eq:{low_db:-1,mid_db:0,high_db:1}, gate:{enabled:true,threshold_db:-55,range_db:15,hold_ms:200,release_ms:250}}},
   {name:'Natural voice', comp:3, warm:2, set:{highpass_hz:80}},
-  {name:'Podcast', comp:7, warm:4, set:{highpass_hz:80, warm_compressor:{attack_ms:10}}},
-  {name:'Radio presence', comp:9, warm:6, set:{highpass_hz:100, limiter:{ceiling_db:-1}}},
-  {name:'Noisy room', comp:4, warm:2, set:{highpass_hz:140, gate:{enabled:true,threshold_db:-45,range_db:25,hold_ms:150,release_ms:200}}},
-  {name:'Warm and soft', comp:4, warm:8, set:{highpass_hz:70, warm_compressor:{knee_db:18}}}
+  {name:'Podcast', comp:7, warm:4, set:{highpass_hz:80, eq:{low_db:1.5,mid_db:-1,high_db:1.5}, warm_compressor:{attack_ms:10}}},
+  {name:'Radio presence', comp:9, warm:6, set:{highpass_hz:100, eq:{low_db:1,mid_db:1.5,high_db:2.5}, limiter:{ceiling_db:-1}}},
+  {name:'Noisy room', comp:4, warm:2, set:{highpass_hz:140, eq:{low_db:-2,mid_db:0.5,high_db:0}, gate:{enabled:true,threshold_db:-45,range_db:25,hold_ms:150,release_ms:200}}},
+  {name:'Warm and soft', comp:4, warm:8, set:{highpass_hz:70, eq:{low_db:1.5,mid_db:0,high_db:-1.5}, warm_compressor:{knee_db:18}}}
 ];
 let DEFAULTS=null, USER=[], current='', dirty=false;
 const clone=o=>JSON.parse(JSON.stringify(o));

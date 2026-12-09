@@ -123,7 +123,7 @@ These are the built-in presets:
 
 A preset turns the knobs of the units in the detailed view. You can choose a preset and then adjust single units in the detailed view.
 
-## The detailed view has nine units, from your microphone at the top to the call at the bottom
+## The detailed view has ten units, from your microphone at the top to the call at the bottom
 
 The sound goes through the units from top to bottom. MA-1 shows what comes in. OUT-1 shows what goes to the call.
 
@@ -222,6 +222,18 @@ Saturation adds soft harmonics, like an analog tube amplifier. The two tubes glo
 |---|---|
 | DRIVE | Drive sets the amount of saturation, from 0 to 12 dB. 2 to 4 dB adds warmth. High values sound rough. |
 | ASYMMETRY | Asymmetry adds even harmonics, from 0 to 0.5. Even harmonics sound warm and round. |
+
+### EQ-3 Equalizer adjusts the tone of the voice gently
+
+EQ-3 has three bands. Each band turns its part of the sound up or down by at most 6 dB, so EQ-3 cannot make the voice boomy or harsh. All knobs at 0 dB do not change the sound.
+
+| Control | What it does |
+|---|---|
+| LOW · 100 Hz | A soft low shelf. Turn it up for a fuller voice, or down for a voice that sounds boomy or too close. |
+| MID · 1.2 kHz | A wide bell that covers about two octaves. Turn it up for a voice that comes forward, or down for a softer, less nasal voice. |
+| HIGH · 8 kHz | A soft high shelf. Turn it up for more air and clarity, or down for a darker, smoother voice. |
+
+The bands have long, soft slopes, so a change sounds like a small turn of the tone, not like a filter. EQ-3 comes after TUBE-12 and before LIM-1, so the limiter still keeps the peaks under the ceiling after a boost. The built-in presets set EQ-3 too.
 
 ### LIM-1 Limiter makes sure that the sound never distorts
 

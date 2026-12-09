@@ -69,6 +69,23 @@ impl Default for GateSettings {
     }
 }
 
+/// Three-band EQ for gentle tone shaping. Each band is limited to +-6 dB.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct EqSettings {
+    pub enabled: bool,
+    pub low_db: f32,
+    pub mid_db: f32,
+    pub high_db: f32,
+}
+
+impl Default for EqSettings {
+    fn default() -> Self {
+        // On and flat: a flat EQ does not change the sound.
+        Self { enabled: true, low_db: 0.0, mid_db: 0.0, high_db: 0.0 }
+    }
+}
+
 /// Fast peak compressor. Catches sudden loud peaks before the warm stage.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -176,6 +193,7 @@ pub struct ProcessingSettings {
     pub peak_compressor: PeakCompressorSettings,
     pub warm_compressor: WarmCompressorSettings,
     pub saturation: SaturationSettings,
+    pub eq: EqSettings,
     pub limiter: LimiterSettings,
     /// Final volume after the whole chain, in dB. At most 0 dB: a boost after the
     /// limiter would push the peaks over its ceiling.
@@ -212,6 +230,7 @@ impl Default for ProcessingSettings {
             peak_compressor: Default::default(),
             warm_compressor: Default::default(),
             saturation: Default::default(),
+            eq: Default::default(),
             limiter: Default::default(),
             output_volume_db: 0.0,
             simple: Default::default(),
@@ -260,6 +279,37 @@ impl Biquad {
         }
     }
 
+    /// RBJ shelf or bell. `kind`: 0 low shelf, 1 bell, 2 high shelf. `q_or_slope` is the
+    /// shelf slope (1 = steepest without overshoot) or the bell's Q.
+    fn eq_band(kind: u8, freq: f32, gain_db: f32, q_or_slope: f32, sample_rate: f32) -> Self {
+        let a = 10f32.powf(gain_db / 40.0);
+        let w0 = 2.0 * std::f32::consts::PI * freq / sample_rate;
+        let (sin, cos) = w0.sin_cos();
+        let (b0, b1, b2, a0, a1, a2);
+        if kind == 1 {
+            let alpha = sin / (2.0 * q_or_slope);
+            (b0, b1, b2) = (1.0 + alpha * a, -2.0 * cos, 1.0 - alpha * a);
+            (a0, a1, a2) = (1.0 + alpha / a, -2.0 * cos, 1.0 - alpha / a);
+        } else {
+            let alpha = sin / 2.0 * ((a + 1.0 / a) * (1.0 / q_or_slope - 1.0) + 2.0).sqrt();
+            let k = 2.0 * a.sqrt() * alpha;
+            let sg = if kind == 0 { -1.0 } else { 1.0 };
+            // Low and high shelf differ only in the sign of the cos terms.
+            b0 = a * ((a + 1.0) + sg * (a - 1.0) * cos + k);
+            b1 = -2.0 * sg * a * ((a - 1.0) + sg * (a + 1.0) * cos);
+            b2 = a * ((a + 1.0) + sg * (a - 1.0) * cos - k);
+            a0 = (a + 1.0) - sg * (a - 1.0) * cos + k;
+            a1 = 2.0 * sg * ((a - 1.0) - sg * (a + 1.0) * cos);
+            a2 = (a + 1.0) - sg * (a - 1.0) * cos - k;
+        }
+        Self { b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: a1 / a0, a2: a2 / a0, z1: 0.0, z2: 0.0 }
+    }
+
+    /// Take the coefficients of `n` and keep this filter's state: no click on a change.
+    fn set_coefs(&mut self, n: &Self) {
+        (self.b0, self.b1, self.b2, self.a1, self.a2) = (n.b0, n.b1, n.b2, n.a1, n.a2);
+    }
+
     /// Change the cutoff and keep the filter state, so a live change does not click.
     pub fn set_highpass(&mut self, cutoff_hz: f32, sample_rate: f32) {
         let n = Self::highpass(cutoff_hz, sample_rate);
@@ -273,6 +323,48 @@ impl Biquad {
         self.z1 = self.b1 * x - self.a1 * y + self.z2;
         self.z2 = self.b2 * x - self.a2 * y;
         y
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Three-band EQ (gentle shelves and a wide bell, limited to +-6 dB)
+// ---------------------------------------------------------------------------
+
+pub const EQ_MAX_DB: f32 = 6.0;
+const EQ_LOW_HZ: f32 = 100.0;
+const EQ_MID_HZ: f32 = 1200.0;
+const EQ_HIGH_HZ: f32 = 8000.0;
+/// Shelf slope below 1: a long, soft transition, so a boost does not boom or hiss.
+const EQ_SHELF_SLOPE: f32 = 0.6;
+/// A wide bell (about two octaves) that moves the body of the voice, not one tone.
+const EQ_MID_Q: f32 = 0.5;
+
+#[derive(Debug, Clone)]
+pub struct Eq {
+    bands: [Biquad; 3],
+}
+
+impl Eq {
+    pub fn new(s: &EqSettings, sample_rate: f32) -> Self {
+        let mut e = Self { bands: [Biquad::passthrough(), Biquad::passthrough(), Biquad::passthrough()] };
+        e.update(s, sample_rate);
+        e
+    }
+
+    pub fn update(&mut self, s: &EqSettings, sample_rate: f32) {
+        let c = |g: f32| g.clamp(-EQ_MAX_DB, EQ_MAX_DB);
+        // Keep the high shelf under the Nyquist frequency at low sample rates.
+        let high = EQ_HIGH_HZ.min(sample_rate * 0.4);
+        self.bands[0].set_coefs(&Biquad::eq_band(0, EQ_LOW_HZ, c(s.low_db), EQ_SHELF_SLOPE, sample_rate));
+        self.bands[1].set_coefs(&Biquad::eq_band(1, EQ_MID_HZ, c(s.mid_db), EQ_MID_Q, sample_rate));
+        self.bands[2].set_coefs(&Biquad::eq_band(2, high, c(s.high_db), EQ_SHELF_SLOPE, sample_rate));
+    }
+
+    #[inline]
+    pub fn process(&mut self, x: f32) -> f32 {
+        let y = self.bands[0].process(x);
+        let y = self.bands[1].process(y);
+        self.bands[2].process(y)
     }
 }
 
@@ -613,6 +705,7 @@ pub struct Chain {
     peak: Option<PeakCompressor>,
     warm: Option<WarmCompressor>,
     sat: Option<Saturation>,
+    eq: Option<Eq>,
     lim: Option<Limiter>,
 }
 
@@ -631,6 +724,7 @@ impl Chain {
             peak: s.peak_compressor.enabled.then(|| PeakCompressor::new(&s.peak_compressor, sample_rate)),
             warm: s.warm_compressor.enabled.then(|| WarmCompressor::new(&s.warm_compressor, sample_rate)),
             sat: s.saturation.enabled.then(|| Saturation::new(&s.saturation, sample_rate)),
+            eq: s.eq.enabled.then(|| Eq::new(&s.eq, sample_rate)),
             lim: s.limiter.enabled.then(|| Limiter::new(&s.limiter, sample_rate)),
         }
     }
@@ -653,6 +747,7 @@ impl Chain {
         upd(&mut self.peak, s.peak_compressor.enabled, || PeakCompressor::new(&s.peak_compressor, sr), |c| c.update(&s.peak_compressor, sr));
         upd(&mut self.warm, s.warm_compressor.enabled, || WarmCompressor::new(&s.warm_compressor, sr), |c| c.update(&s.warm_compressor, sr));
         upd(&mut self.sat, s.saturation.enabled, || Saturation::new(&s.saturation, sr), |c| c.update(&s.saturation, sr));
+        upd(&mut self.eq, s.eq.enabled, || Eq::new(&s.eq, sr), |c| c.update(&s.eq, sr));
         upd(&mut self.lim, s.limiter.enabled, || Limiter::new(&s.limiter, sr), |c| c.update(&s.limiter, sr));
     }
 
@@ -671,6 +766,9 @@ impl Chain {
         }
         if let Some(s) = &mut self.sat {
             y = s.process(y);
+        }
+        if let Some(e) = &mut self.eq {
+            y = e.process(y);
         }
         if let Some(l) = &mut self.lim {
             y = l.process(y);
@@ -857,6 +955,41 @@ mod tests {
         assert!((lin_to_db(half) - lin_to_db(full) + 6.0).abs() < 0.1, "{} vs {}", half, full);
         s.output_volume_db = 12.0; // a hand-edited config cannot boost past the ceiling
         assert!(run(&s) <= db_to_lin(s.limiter.ceiling_db) + 1e-6);
+    }
+
+    /// Steady-state gain of the EQ at one frequency, in dB.
+    fn eq_gain_db(s: &EqSettings, freq: f32) -> f32 {
+        let mut e = Eq::new(s, SR);
+        let x = sine(freq, 0.1, 0.5);
+        let y: Vec<f32> = x.iter().map(|&v| e.process(v)).collect();
+        let tail = (SR * 0.25) as usize;
+        lin_to_db(peak(&y[tail..]) / peak(&x[tail..]))
+    }
+
+    #[test]
+    fn flat_eq_does_not_change_the_sound() {
+        let s = EqSettings::default();
+        for f in [40.0, 100.0, 1000.0, 5000.0, 15000.0] {
+            assert!(eq_gain_db(&s, f).abs() < 0.01, "{f} Hz");
+        }
+    }
+
+    #[test]
+    fn eq_bands_are_gentle_and_limited() {
+        let low = EqSettings { low_db: 6.0, ..Default::default() };
+        assert!((eq_gain_db(&low, 30.0) - 6.0).abs() < 0.6);
+        // A soft shelf: half the boost near its frequency, almost nothing in the voice band.
+        assert!(eq_gain_db(&low, 1000.0) < 0.5);
+        let mid = EqSettings { mid_db: -6.0, ..Default::default() };
+        assert!((eq_gain_db(&mid, 1200.0) + 6.0).abs() < 0.2);
+        // Wide bell: still some effect one octave away, very little at the ends.
+        assert!(eq_gain_db(&mid, 600.0) < -2.0 && eq_gain_db(&mid, 60.0) > -0.6);
+        let high = EqSettings { high_db: 6.0, ..Default::default() };
+        assert!((eq_gain_db(&high, 18000.0) - 6.0).abs() < 0.8);
+        assert!(eq_gain_db(&high, 500.0) < 0.3);
+        // Values past the range are limited to +-6 dB.
+        let wild = EqSettings { mid_db: 40.0, ..Default::default() };
+        assert!((eq_gain_db(&wild, 1200.0) - 6.0).abs() < 0.2);
     }
 
     #[test]
