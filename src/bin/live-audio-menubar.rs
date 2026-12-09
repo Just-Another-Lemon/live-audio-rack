@@ -44,6 +44,7 @@ enum UiMsg {
     SampleRec,
     SamplePlay,
     SampleAb { raw: bool },
+    SetInput { name: String, channel: u16 },
 }
 
 struct Ui {
@@ -271,22 +272,28 @@ impl App {
         let (route, bypass) = match &self.engine {
             Some(e) => {
                 let i = &e.info;
-                let out = i.output_name.as_deref().map_or("recording only".to_string(), html_escape);
                 (
-                    format!(
-                        "{} · channel {}<br>→ {}<br>Latency {:.0} ms · {} kHz",
-                        html_escape(&i.input_name),
-                        i.input_channel,
-                        out,
-                        i.est_latency_ms,
-                        i.input_rate / 1000
-                    ),
+                    format!("Latency {:.0} ms · {} kHz", i.est_latency_ms, i.input_rate / 1000),
                     e.is_bypassed(),
                 )
             }
             None => ("Not running".to_string(), false),
         };
+        // Input devices for the selector. Our own output device is left out: using it
+        // as the input would feed the output back into itself.
+        let out_name = self.engine.as_ref().and_then(|e| e.info.output_name.clone()).unwrap_or_default();
+        let inputs: Vec<_> = live_audio::engine::list_devices()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|d| d.inputs > 0 && d.name != out_name)
+            .map(|d| serde_json::json!({"name": d.name, "channels": d.inputs}))
+            .collect();
+        let input = self.engine.as_ref().map_or(self.cfg.devices.input.clone(), |e| e.info.input_name.clone());
         let msg = serde_json::json!({
+            "inputs": inputs,
+            "input": input,
+            "channel": self.cfg.devices.input_channel,
+            "output": if out_name.is_empty() { None } else { Some(html_escape(&out_name)) },
             "settings": self.cfg.processing,
             "bypass": bypass,
             "route": route,
@@ -384,6 +391,19 @@ impl App {
                         self.send_wave();
                     }
                 }
+            }
+            UiMsg::SetInput { name, channel } => {
+                log(format!("input changed: {name} ch {channel}"));
+                self.flush_save();
+                let mut cfg = Config::load_or_default(&self.cfg_path).unwrap_or_else(|_| self.cfg.clone());
+                cfg.processing = self.cfg.processing.clone();
+                cfg.devices.input = name;
+                cfg.devices.input_channel = channel.max(1);
+                if let Err(err) = cfg.save(&self.cfg_path) {
+                    log(format!("settings save failed: {err:#}"));
+                }
+                // Reopens the audio streams with the new input; settings come from the file.
+                self.start_engine();
             }
             UiMsg::SampleAb { raw } => {
                 if let Some(e) = &self.engine {

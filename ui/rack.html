@@ -35,6 +35,8 @@ body.mouse .knob:focus-visible{outline:none}
 .key{background:linear-gradient(180deg,#2a2723,#141210);box-shadow:0 3px 0 #050404,inset 0 1px 0 rgba(255,255,255,.1)}
 .key:active,.key.down{transform:translateY(2px);box-shadow:0 1px 0 #050404,inset 0 2px 6px rgba(0,0,0,.7)}
 .key:disabled{opacity:.4;cursor:default}
+.sel{-webkit-appearance:none;appearance:none;min-width:0;height:28px;padding:0 22px 0 8px;border-radius:3px;border:1px solid #4a443c;background:#121110 url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="10" height="6"><path d="M0 0h10L5 6z" fill="%23a59a85"/></svg>') no-repeat right 8px center;color:#e9dfc8;font:500 11px/1 var(--mono);cursor:pointer;text-overflow:ellipsis}
+.sel:focus-visible{outline:2px solid #f0b75a}
 .btn{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 14px;border-radius:4px;border:1px solid #4a443c;background:#121110;color:#e9dfc8;cursor:pointer;text-align:left}
 #rec{width:76px;height:76px;border-radius:50%;border:4px solid #0d0c0b;cursor:pointer;background:radial-gradient(circle at 40% 35%,#8a3a33,#4a1511 70%);box-shadow:inset 0 2px 3px rgba(255,255,255,.15)}
 #rec.on{background:radial-gradient(circle at 40% 35%,#ff8a7a,#e2261b 55%,#7a0d07);box-shadow:0 0 24px rgba(255,60,40,.7),inset 0 2px 3px rgba(255,255,255,.35)}
@@ -49,10 +51,17 @@ body.mouse .knob:focus-visible{outline:none}
 
 <section class="unit" style="gap:20px;height:196px;background:linear-gradient(180deg,#2a2724,#1c1a18)">
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
-<div style="display:flex;flex-direction:column;gap:10px;width:190px">
+<div style="display:flex;flex-direction:column;gap:9px;width:250px">
 <h1 style="margin:0;font:700 30px/1 var(--cond);letter-spacing:.1em;white-space:nowrap;color:#f0b75a">LIVE AUDIO</h1>
 <div class="lbl" style="color:#a59a85">MASTER · MA-1</div>
-<div class="val" id="route" style="color:#cfc4ab;line-height:1.5">Starting…</div>
+<div style="display:grid;grid-template-columns:30px minmax(0,1fr) 72px;gap:6px;align-items:center">
+<label class="lbl" for="inDev" style="color:#a59a85">IN</label>
+<select id="inDev" class="sel"></select>
+<select id="inCh" class="sel" aria-label="Input channel"></select>
+<span class="lbl" style="color:#a59a85">OUT</span>
+<div class="val" id="outDev" style="grid-column:span 2;color:#cfc4ab;display:flex;align-items:center;gap:6px"></div>
+</div>
+<div class="val" id="route" style="color:#8f8573">Starting…</div>
 </div>
 <div id="vuIn"></div><div id="vuOut"></div>
 <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:12px">
@@ -303,12 +312,32 @@ function drawSampler(sp){
   else { st.textContent='No sample · up to 60 s · plays to the system output'; st.style.color='#c9c3a6'; }
 }
 
+// ---- input device / channel ----
+const inDev=document.getElementById('inDev'), inCh=document.getElementById('inCh');
+let inputs=[];
+function drawDevices(st){
+  inputs=st.inputs||[];
+  inDev.innerHTML=''; inputs.forEach(d=>{ const o=document.createElement('option'); o.value=d.name; o.textContent=d.name; inDev.appendChild(o); });
+  if(!inputs.some(d=>d.name===st.input)){ const o=document.createElement('option'); o.value=st.input; o.textContent=st.input+' (not found)'; inDev.appendChild(o); }
+  inDev.value=st.input; drawChannels(st.input, st.channel);
+  const lock='<svg width="10" height="12" viewBox="0 0 10 12" aria-hidden="true"><rect x="1" y="5" width="8" height="7" rx="1" fill="#a59a85"/><path d="M3 5V3.5a2 2 0 0 1 4 0V5" stroke="#a59a85" stroke-width="1.4" fill="none"/></svg>';
+  document.getElementById('outDev').innerHTML=lock+'<span>'+(st.output||'none')+'</span>';
+}
+function drawChannels(name, ch){
+  const d=inputs.find(x=>x.name===name), n=d?d.channels:1;
+  inCh.innerHTML=''; for(let i=1;i<=n;i++){ const o=document.createElement('option'); o.value=i; o.textContent='CH '+i; inCh.appendChild(o); }
+  inCh.value=Math.min(ch||1,n);
+}
+inDev.addEventListener('change',()=>{ drawChannels(inDev.value,1); send({t:'set_input',name:inDev.value,channel:+inCh.value}); });
+inCh.addEventListener('change',()=>send({t:'set_input',name:inDev.value,channel:+inCh.value}));
+
 // ---- API called from Rust ----
 window.LA = {
   init(st){
     S=st.settings; proc=!st.bypass; drawProc();
     Object.keys(P).forEach(drawKnob); drawUnits();
     document.getElementById('route').innerHTML=st.route;
+    drawDevices(st);
     const err=document.getElementById('err'); err.textContent=st.error||''; err.style.display=st.error?'block':'none';
   },
   wave(peaks){ drawWave(peaks); },
