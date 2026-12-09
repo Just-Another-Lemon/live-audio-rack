@@ -271,7 +271,28 @@ fn finish(
     let paths = w.paths.clone();
     let _ = w.raw.finalize();
     let _ = w.processed.finalize();
+    let _ = mark_mono_center(&paths.raw);
+    let _ = mark_mono_center(&paths.processed);
     Some((paths, secs))
+}
+
+/// hound writes a mono float WAV with channel mask FRONT_LEFT, so players put
+/// the sound in the left ear only. Rewrite the mask to FRONT_CENTER (0x4),
+/// which players route to both ears.
+pub fn mark_mono_center(path: &std::path::Path) -> std::io::Result<()> {
+    use std::io::{Read, Seek, SeekFrom, Write};
+    let mut f = std::fs::OpenOptions::new().read(true).write(true).open(path)?;
+    let mut h = [0u8; 44];
+    f.read_exact(&mut h)?;
+    let is_ext = &h[0..4] == b"RIFF"
+        && &h[8..16] == b"WAVEfmt "
+        && u16::from_le_bytes([h[20], h[21]]) == 0xFFFE
+        && u16::from_le_bytes([h[22], h[23]]) == 1;
+    if is_ext {
+        f.seek(SeekFrom::Start(40))?;
+        f.write_all(&4u32.to_le_bytes())?;
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------

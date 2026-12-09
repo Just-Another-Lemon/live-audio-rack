@@ -235,6 +235,7 @@ fn process(cfg: &Config, input: &PathBuf, output: Option<PathBuf>, channel: u16)
         w.write_sample(y)?;
     }
     w.finalize()?;
+    live_audio::engine::mark_mono_center(&out_path)?;
     println!(
         "Wrote {} (peak in {:.1} dBFS, peak out {:.1} dBFS)",
         out_path.display(),
