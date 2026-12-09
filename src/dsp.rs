@@ -1,0 +1,607 @@
+//! Real-time voice processing chain:
+//!
+//! input gain -> high-pass -> peak compressor (fast) -> warm compressor (slow, analog style)
+//! -> saturation -> limiter
+//!
+//! Everything here is allocation-free after construction, so it is safe to run
+//! inside the Core Audio callback.
+
+use serde::{Deserialize, Serialize};
+
+#[inline]
+pub fn db_to_lin(db: f32) -> f32 {
+    10f32.powf(db / 20.0)
+}
+
+#[inline]
+pub fn lin_to_db(lin: f32) -> f32 {
+    20.0 * lin.max(1e-9).log10()
+}
+
+/// One-pole smoothing coefficient for a time constant in milliseconds.
+fn time_coef(ms: f32, sample_rate: f32) -> f32 {
+    if ms <= 0.0 {
+        0.0
+    } else {
+        (-1.0 / (ms * 0.001 * sample_rate)).exp()
+    }
+}
+
+/// Soft-knee "amount over threshold" in dB. Below the knee it is 0, above it is `over`,
+/// and inside the knee it rises along a quadratic curve.
+#[inline]
+fn soft_over(over: f32, knee: f32) -> f32 {
+    if knee <= 0.0 {
+        over.max(0.0)
+    } else if 2.0 * over < -knee {
+        0.0
+    } else if 2.0 * over > knee {
+        over
+    } else {
+        (over + knee / 2.0).powi(2) / (2.0 * knee)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+
+/// Fast peak compressor. Catches sudden loud peaks before the warm stage.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct PeakCompressorSettings {
+    pub enabled: bool,
+    pub threshold_db: f32,
+    pub ratio: f32,
+    pub knee_db: f32,
+    pub attack_ms: f32,
+    pub release_ms: f32,
+    pub makeup_db: f32,
+}
+
+impl Default for PeakCompressorSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            threshold_db: -12.0,
+            ratio: 8.0,
+            knee_db: 3.0,
+            attack_ms: 0.3,
+            release_ms: 50.0,
+            makeup_db: 0.0,
+        }
+    }
+}
+
+/// Slow, smooth compressor modelled loosely on optical studio compressors:
+/// RMS detection, feedback topology, wide soft knee and program-dependent release.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct WarmCompressorSettings {
+    pub enabled: bool,
+    pub threshold_db: f32,
+    pub ratio: f32,
+    pub knee_db: f32,
+    /// RMS detector window.
+    pub rms_ms: f32,
+    pub attack_ms: f32,
+    /// Release after short bursts of compression.
+    pub release_fast_ms: f32,
+    /// Release after long, sustained compression.
+    pub release_slow_ms: f32,
+    pub makeup_db: f32,
+}
+
+impl Default for WarmCompressorSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            threshold_db: -26.0,
+            ratio: 2.5,
+            knee_db: 12.0,
+            rms_ms: 25.0,
+            attack_ms: 15.0,
+            release_fast_ms: 120.0,
+            release_slow_ms: 1500.0,
+            makeup_db: 6.0,
+        }
+    }
+}
+
+/// Gentle tube-style saturation. Asymmetric curve gives mostly 2nd harmonics.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct SaturationSettings {
+    pub enabled: bool,
+    /// How hard the signal is pushed into the curve. 0 dB = very subtle.
+    pub drive_db: f32,
+    /// Asymmetry, 0.0 to 0.5. More = more even harmonics.
+    pub asymmetry: f32,
+    /// Dry/wet mix, 0.0 to 1.0.
+    pub mix: f32,
+}
+
+impl Default for SaturationSettings {
+    fn default() -> Self {
+        Self { enabled: true, drive_db: 4.0, asymmetry: 0.15, mix: 1.0 }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct LimiterSettings {
+    pub enabled: bool,
+    pub ceiling_db: f32,
+    pub release_ms: f32,
+}
+
+impl Default for LimiterSettings {
+    fn default() -> Self {
+        Self { enabled: true, ceiling_db: -1.0, release_ms: 60.0 }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ProcessingSettings {
+    pub input_gain_db: f32,
+    /// High-pass cutoff in Hz. 0 disables the filter.
+    pub highpass_hz: f32,
+    pub peak_compressor: PeakCompressorSettings,
+    pub warm_compressor: WarmCompressorSettings,
+    pub saturation: SaturationSettings,
+    pub limiter: LimiterSettings,
+}
+
+impl Default for ProcessingSettings {
+    fn default() -> Self {
+        Self {
+            input_gain_db: 0.0,
+            highpass_hz: 80.0,
+            peak_compressor: Default::default(),
+            warm_compressor: Default::default(),
+            saturation: Default::default(),
+            limiter: Default::default(),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Biquad (RBJ cookbook)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone)]
+pub struct Biquad {
+    b0: f32,
+    b1: f32,
+    b2: f32,
+    a1: f32,
+    a2: f32,
+    z1: f32,
+    z2: f32,
+}
+
+impl Biquad {
+    pub fn passthrough() -> Self {
+        Self { b0: 1.0, b1: 0.0, b2: 0.0, a1: 0.0, a2: 0.0, z1: 0.0, z2: 0.0 }
+    }
+
+    /// Butterworth high-pass.
+    pub fn highpass(cutoff_hz: f32, sample_rate: f32) -> Self {
+        if cutoff_hz <= 0.0 {
+            return Self::passthrough();
+        }
+        let q = std::f32::consts::FRAC_1_SQRT_2;
+        let w0 = 2.0 * std::f32::consts::PI * cutoff_hz / sample_rate;
+        let (sin, cos) = w0.sin_cos();
+        let alpha = sin / (2.0 * q);
+        let a0 = 1.0 + alpha;
+        Self {
+            b0: ((1.0 + cos) / 2.0) / a0,
+            b1: (-(1.0 + cos)) / a0,
+            b2: ((1.0 + cos) / 2.0) / a0,
+            a1: (-2.0 * cos) / a0,
+            a2: (1.0 - alpha) / a0,
+            z1: 0.0,
+            z2: 0.0,
+        }
+    }
+
+    /// Transposed direct form II.
+    #[inline]
+    pub fn process(&mut self, x: f32) -> f32 {
+        let y = self.b0 * x + self.z1;
+        self.z1 = self.b1 * x - self.a1 * y + self.z2;
+        self.z2 = self.b2 * x - self.a2 * y;
+        y
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Peak compressor (feed-forward, peak detection, fast)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone)]
+pub struct PeakCompressor {
+    s: PeakCompressorSettings,
+    att: f32,
+    rel: f32,
+    env_db: f32,
+    makeup: f32,
+}
+
+impl PeakCompressor {
+    pub fn new(s: &PeakCompressorSettings, sample_rate: f32) -> Self {
+        Self {
+            att: time_coef(s.attack_ms, sample_rate),
+            rel: time_coef(s.release_ms, sample_rate),
+            env_db: 0.0,
+            makeup: db_to_lin(s.makeup_db),
+            s: s.clone(),
+        }
+    }
+
+    /// Static curve: gain reduction in dB (<= 0) for an input level in dB.
+    pub fn gain_reduction_db(&self, x_db: f32) -> f32 {
+        let r = self.s.ratio.max(1.0);
+        -(1.0 - 1.0 / r) * soft_over(x_db - self.s.threshold_db, self.s.knee_db)
+    }
+
+    #[inline]
+    pub fn process(&mut self, x: f32) -> f32 {
+        let target = self.gain_reduction_db(lin_to_db(x.abs()));
+        let c = if target < self.env_db { self.att } else { self.rel };
+        self.env_db = c * self.env_db + (1.0 - c) * target;
+        x * db_to_lin(self.env_db) * self.makeup
+    }
+
+    pub fn reduction_db(&self) -> f32 {
+        self.env_db
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Warm compressor (feedback, RMS, program-dependent release)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone)]
+pub struct WarmCompressor {
+    threshold: f32,
+    slope: f32,
+    knee: f32,
+    rms_coef: f32,
+    att: f32,
+    rel_fast: f32,
+    rel_slow: f32,
+    /// Slow attack of the "memory" envelope: how long compression must hold
+    /// before the slow release takes over.
+    mem_att: f32,
+    mean_sq: f32,
+    env_fast: f32,
+    env_slow: f32,
+    /// Linear gain applied to the previous sample (feedback topology).
+    gain: f32,
+    makeup: f32,
+}
+
+impl WarmCompressor {
+    pub fn new(s: &WarmCompressorSettings, sample_rate: f32) -> Self {
+        Self {
+            threshold: s.threshold_db,
+            // In a feedback design, reduction = (R - 1) * output overshoot gives ratio R.
+            slope: (s.ratio.max(1.0) - 1.0),
+            knee: s.knee_db.max(0.0),
+            rms_coef: time_coef(s.rms_ms, sample_rate),
+            att: time_coef(s.attack_ms, sample_rate),
+            rel_fast: time_coef(s.release_fast_ms, sample_rate),
+            rel_slow: time_coef(s.release_slow_ms, sample_rate),
+            mem_att: time_coef(400.0, sample_rate),
+            mean_sq: 0.0,
+            env_fast: 0.0,
+            env_slow: 0.0,
+            gain: 1.0,
+            makeup: db_to_lin(s.makeup_db),
+        }
+    }
+
+    #[inline]
+    pub fn process(&mut self, x: f32) -> f32 {
+        let y = x * self.gain;
+        // RMS of the *output* (feedback detection). +3 dB maps a sine's RMS to its peak level.
+        self.mean_sq = self.rms_coef * self.mean_sq + (1.0 - self.rms_coef) * y * y;
+        let level_db = 10.0 * self.mean_sq.max(1e-18).log10() + 3.0;
+        let target = (-self.slope * soft_over(level_db - self.threshold, self.knee)).max(-40.0);
+
+        // Fast envelope: normal attack and short release.
+        let c = if target < self.env_fast { self.att } else { self.rel_fast };
+        self.env_fast = c * self.env_fast + (1.0 - c) * target;
+        // Slow "memory" envelope: builds up only during sustained compression and lets go slowly.
+        let c = if target < self.env_slow { self.mem_att } else { self.rel_slow };
+        self.env_slow = c * self.env_slow + (1.0 - c) * target;
+
+        // Use whichever asks for more reduction -> release is fast after short peaks
+        // and slow after long loud passages, like an optical cell.
+        let gr_db = self.env_fast.min(self.env_slow);
+        self.gain = db_to_lin(gr_db);
+        y * self.makeup
+    }
+
+    pub fn reduction_db(&self) -> f32 {
+        lin_to_db(self.gain)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Saturation
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone)]
+pub struct Saturation {
+    drive: f32,
+    bias: f32,
+    offset: f32,
+    norm: f32,
+    mix: f32,
+    /// DC blocker state (asymmetric curve creates a small DC offset).
+    dc_x1: f32,
+    dc_y1: f32,
+    dc_r: f32,
+}
+
+impl Saturation {
+    pub fn new(s: &SaturationSettings, sample_rate: f32) -> Self {
+        let drive = db_to_lin(s.drive_db);
+        let bias = s.asymmetry.clamp(0.0, 0.5);
+        // Normalise so that small signals keep unity gain: d/dx tanh(drive*(x+bias)) at x=0.
+        let t = (drive * bias).tanh();
+        let norm = 1.0 / (drive * (1.0 - t * t));
+        Self {
+            drive,
+            bias,
+            offset: t,
+            norm,
+            mix: s.mix.clamp(0.0, 1.0),
+            dc_x1: 0.0,
+            dc_y1: 0.0,
+            dc_r: 1.0 - 2.0 * std::f32::consts::PI * 10.0 / sample_rate,
+        }
+    }
+
+    #[inline]
+    pub fn process(&mut self, x: f32) -> f32 {
+        let wet = ((self.drive * (x + self.bias)).tanh() - self.offset) * self.norm;
+        let y = self.mix * wet + (1.0 - self.mix) * x;
+        // 10 Hz DC blocker.
+        let out = y - self.dc_x1 + self.dc_r * self.dc_y1;
+        self.dc_x1 = y;
+        self.dc_y1 = out;
+        out
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Peak limiter (instant attack, smooth release). Output never exceeds the ceiling.
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone)]
+pub struct Limiter {
+    ceiling: f32,
+    rel: f32,
+    gain: f32,
+}
+
+impl Limiter {
+    pub fn new(s: &LimiterSettings, sample_rate: f32) -> Self {
+        Self { ceiling: db_to_lin(s.ceiling_db), rel: time_coef(s.release_ms, sample_rate), gain: 1.0 }
+    }
+
+    #[inline]
+    pub fn process(&mut self, x: f32) -> f32 {
+        let a = x.abs();
+        let target = if a > self.ceiling { self.ceiling / a } else { 1.0 };
+        if target < self.gain {
+            self.gain = target;
+        } else {
+            self.gain = self.rel * self.gain + (1.0 - self.rel) * target;
+        }
+        (x * self.gain).clamp(-self.ceiling, self.ceiling)
+    }
+
+    pub fn reduction_db(&self) -> f32 {
+        lin_to_db(self.gain)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Full chain
+// ---------------------------------------------------------------------------
+
+/// Gain reduction of each stage in dB (<= 0), for meters.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Reduction {
+    pub peak: f32,
+    pub warm: f32,
+    pub limiter: f32,
+}
+
+#[derive(Debug, Clone)]
+pub struct Chain {
+    input_gain: f32,
+    hpf: Biquad,
+    peak: Option<PeakCompressor>,
+    warm: Option<WarmCompressor>,
+    sat: Option<Saturation>,
+    lim: Option<Limiter>,
+}
+
+impl Chain {
+    pub fn new(s: &ProcessingSettings, sample_rate: f32) -> Self {
+        Self {
+            input_gain: db_to_lin(s.input_gain_db),
+            hpf: Biquad::highpass(s.highpass_hz, sample_rate),
+            peak: s.peak_compressor.enabled.then(|| PeakCompressor::new(&s.peak_compressor, sample_rate)),
+            warm: s.warm_compressor.enabled.then(|| WarmCompressor::new(&s.warm_compressor, sample_rate)),
+            sat: s.saturation.enabled.then(|| Saturation::new(&s.saturation, sample_rate)),
+            lim: s.limiter.enabled.then(|| Limiter::new(&s.limiter, sample_rate)),
+        }
+    }
+
+    #[inline]
+    pub fn process(&mut self, x: f32) -> f32 {
+        let mut y = self.hpf.process(x * self.input_gain);
+        if let Some(c) = &mut self.peak {
+            y = c.process(y);
+        }
+        if let Some(c) = &mut self.warm {
+            y = c.process(y);
+        }
+        if let Some(s) = &mut self.sat {
+            y = s.process(y);
+        }
+        if let Some(l) = &mut self.lim {
+            y = l.process(y);
+        }
+        y
+    }
+
+    pub fn reduction(&self) -> Reduction {
+        Reduction {
+            peak: self.peak.as_ref().map_or(0.0, |c| c.reduction_db()),
+            warm: self.warm.as_ref().map_or(0.0, |c| c.reduction_db()),
+            limiter: self.lim.as_ref().map_or(0.0, |l| l.reduction_db()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const SR: f32 = 48_000.0;
+
+    fn sine(freq: f32, amp: f32, secs: f32) -> Vec<f32> {
+        (0..(SR * secs) as usize)
+            .map(|i| amp * (2.0 * std::f32::consts::PI * freq * i as f32 / SR).sin())
+            .collect()
+    }
+
+    fn peak(x: &[f32]) -> f32 {
+        x.iter().fold(0.0, |m, v| m.max(v.abs()))
+    }
+
+    #[test]
+    fn highpass_cuts_rumble_and_keeps_voice() {
+        let mut f = Biquad::highpass(80.0, SR);
+        let low: Vec<f32> = sine(20.0, 1.0, 1.0).into_iter().map(|x| f.process(x)).collect();
+        let mut f = Biquad::highpass(80.0, SR);
+        let mid: Vec<f32> = sine(1000.0, 1.0, 1.0).into_iter().map(|x| f.process(x)).collect();
+        let low_db = lin_to_db(peak(&low[24000..]));
+        let mid_db = lin_to_db(peak(&mid[24000..]));
+        assert!(low_db < -20.0, "20 Hz should be strongly cut, got {low_db} dB");
+        assert!(mid_db.abs() < 0.1, "1 kHz should pass unchanged, got {mid_db} dB");
+    }
+
+    #[test]
+    fn peak_compressor_static_curve() {
+        let c = PeakCompressor::new(&PeakCompressorSettings { knee_db: 0.0, ..Default::default() }, SR);
+        assert_eq!(c.gain_reduction_db(-30.0), 0.0);
+        // 8 dB over threshold at 8:1 -> 1 dB over -> 7 dB reduction.
+        assert!((c.gain_reduction_db(-4.0) + 7.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn peak_compressor_catches_sudden_spike_fast() {
+        let mut c = PeakCompressor::new(&PeakCompressorSettings::default(), SR);
+        let mut sig = sine(300.0, db_to_lin(-30.0), 0.5);
+        // 5 ms burst at 0 dBFS.
+        let burst = sine(300.0, 1.0, 0.005);
+        sig[12000..12000 + burst.len()].copy_from_slice(&burst);
+        let out: Vec<f32> = sig.into_iter().map(|x| c.process(x)).collect();
+        let burst_out = lin_to_db(peak(&out[12000 + 48..12000 + burst.len()]));
+        // Without compression the burst would be 0 dBFS. After 1 ms it must be clearly reduced.
+        assert!(burst_out < -6.0, "burst only reduced to {burst_out} dB");
+        // Quiet part before the spike is untouched.
+        assert!((lin_to_db(peak(&out[6000..12000])) + 30.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn warm_compressor_reduces_steady_tone_by_ratio() {
+        let s = WarmCompressorSettings { knee_db: 0.0, makeup_db: 0.0, ..Default::default() };
+        let mut c = WarmCompressor::new(&s, SR);
+        // 18 dB over threshold at 2.5:1 -> 7.2 dB over -> output about -18.8 dBFS.
+        let out: Vec<f32> = sine(500.0, db_to_lin(-8.0), 3.0).into_iter().map(|x| c.process(x)).collect();
+        let out_db = lin_to_db(peak(&out[SR as usize * 2..]));
+        assert!((out_db + 18.8).abs() < 1.5, "got {out_db}");
+        // Quiet signal is untouched.
+        let mut c = WarmCompressor::new(&s, SR);
+        let out: Vec<f32> = sine(500.0, db_to_lin(-45.0), 1.0).into_iter().map(|x| c.process(x)).collect();
+        assert!((lin_to_db(peak(&out[24000..])) + 45.0).abs() < 0.2);
+    }
+
+    #[test]
+    fn warm_compressor_release_is_program_dependent() {
+        let s = WarmCompressorSettings { makeup_db: 0.0, ..Default::default() };
+        let loud = db_to_lin(-6.0);
+        let quiet = db_to_lin(-40.0);
+        // Measure how much reduction is left 300 ms after the loud part stops.
+        let run = |loud_secs: f32| {
+            let mut c = WarmCompressor::new(&s, SR);
+            for x in sine(500.0, loud, loud_secs) {
+                c.process(x);
+            }
+            for x in sine(500.0, quiet, 0.3) {
+                c.process(x);
+            }
+            c.reduction_db()
+        };
+        let after_short = run(0.1);
+        let after_long = run(4.0);
+        assert!(after_long < after_short - 1.0, "short {after_short} long {after_long}");
+    }
+
+    #[test]
+    fn saturation_keeps_small_signals_and_adds_harmonics() {
+        let mut s = Saturation::new(&SaturationSettings::default(), SR);
+        let out: Vec<f32> = sine(1000.0, 0.01, 0.5).into_iter().map(|x| s.process(x)).collect();
+        assert!((lin_to_db(peak(&out[12000..])) - lin_to_db(0.01)).abs() < 0.3);
+        // Loud signal: energy at 2 kHz (2nd harmonic) appears.
+        let mut s = Saturation::new(&SaturationSettings::default(), SR);
+        let out: Vec<f32> = sine(1000.0, 0.5, 0.5).into_iter().map(|x| s.process(x)).collect();
+        let tail = &out[12000..];
+        let h2: f32 = {
+            let (mut re, mut im) = (0.0f32, 0.0f32);
+            for (i, v) in tail.iter().enumerate() {
+                let ph = 2.0 * std::f32::consts::PI * 2000.0 * i as f32 / SR;
+                re += v * ph.cos();
+                im += v * ph.sin();
+            }
+            (re * re + im * im).sqrt() * 2.0 / tail.len() as f32
+        };
+        assert!(h2 > 0.001, "2nd harmonic too small: {h2}");
+    }
+
+    #[test]
+    fn limiter_never_exceeds_ceiling() {
+        let s = LimiterSettings::default();
+        let ceiling = db_to_lin(s.ceiling_db);
+        let mut l = Limiter::new(&s, SR);
+        let mut sig = sine(300.0, 0.3, 0.5);
+        for i in (1000..sig.len() - 2).step_by(4000) {
+            sig[i] = 3.0;
+            sig[i + 1] = -2.5;
+        }
+        let out: Vec<f32> = sig.into_iter().map(|x| l.process(x)).collect();
+        assert!(peak(&out) <= ceiling + 1e-6);
+    }
+
+    #[test]
+    fn chain_output_is_bounded_and_finite() {
+        let mut ch = Chain::new(&ProcessingSettings { input_gain_db: 20.0, ..Default::default() }, SR);
+        let ceiling = db_to_lin(ProcessingSettings::default().limiter.ceiling_db);
+        for x in sine(200.0, 1.0, 1.0) {
+            let y = ch.process(x);
+            assert!(y.is_finite() && y.abs() <= ceiling + 1e-6);
+        }
+        let r = ch.reduction();
+        assert!(r.peak < -1.0 && r.warm < -1.0);
+    }
+}

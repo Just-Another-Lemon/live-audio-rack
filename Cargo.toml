@@ -1,0 +1,16 @@
+[package]
+name = "live-audio"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+chrono = "0.4.45"
+clap = { version = "4.6.10", features = ["derive"] }
+cpal = "0.18.2"
+ctrlc = "3.5.4"
+dirs = "7.0.0"
+hound = "3.5.1"
+ringbuf = "0.6.0"
+serde = { version = "1.0.230", features = ["derive"] }
+toml = "1.2.3"

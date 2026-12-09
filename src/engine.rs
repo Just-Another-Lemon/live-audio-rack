@@ -1,0 +1,522 @@
+//! Real-time engine: input device -> DSP chain -> output device, plus a background
+//! thread that writes the raw and processed tracks to disk.
+//!
+//! The Core Audio callbacks never allocate, lock or touch the disk. They talk to the
+//! rest of the program only through lock-free ring buffers and atomics.
+
+use crate::config::Config;
+use crate::drift::DriftReader;
+use crate::dsp::{Chain, lin_to_db};
+use anyhow::{Context, Result, anyhow, bail};
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{BufferSize, Device, Stream, StreamConfig};
+use ringbuf::HeapRb;
+use ringbuf::traits::{Consumer, Producer, Split};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::mpsc;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+// ---------------------------------------------------------------------------
+// Device helpers
+// ---------------------------------------------------------------------------
+
+pub fn device_name(d: &Device) -> String {
+    d.description().map(|d| d.name().to_string()).unwrap_or_else(|_| "<unknown>".into())
+}
+
+pub struct DeviceInfo {
+    pub name: String,
+    pub inputs: u16,
+    pub outputs: u16,
+    pub sample_rate: Option<u32>,
+    pub is_default_input: bool,
+    pub is_default_output: bool,
+}
+
+pub fn list_devices() -> Result<Vec<DeviceInfo>> {
+    let host = cpal::default_host();
+    let def_in = host.default_input_device().map(|d| device_name(&d));
+    let def_out = host.default_output_device().map(|d| device_name(&d));
+    let mut out = Vec::new();
+    for d in host.devices()? {
+        let name = device_name(&d);
+        let in_cfg = d.default_input_config().ok();
+        let out_cfg = d.default_output_config().ok();
+        out.push(DeviceInfo {
+            is_default_input: def_in.as_deref() == Some(name.as_str()),
+            is_default_output: def_out.as_deref() == Some(name.as_str()),
+            inputs: in_cfg.as_ref().map_or(0, |c| c.channels()),
+            outputs: out_cfg.as_ref().map_or(0, |c| c.channels()),
+            sample_rate: in_cfg.as_ref().or(out_cfg.as_ref()).map(|c| c.sample_rate()),
+            name,
+        });
+    }
+    Ok(out)
+}
+
+fn find_device(needle: &str, want_input: bool) -> Result<Device> {
+    let host = cpal::default_host();
+    if needle.trim().is_empty() {
+        return if want_input { host.default_input_device() } else { host.default_output_device() }
+            .ok_or_else(|| anyhow!("no default {} device", if want_input { "input" } else { "output" }));
+    }
+    let n = needle.to_lowercase();
+    let mut candidates = Vec::new();
+    for d in host.devices()? {
+        let ok = if want_input { d.default_input_config().is_ok() } else { d.default_output_config().is_ok() };
+        if ok {
+            let name = device_name(&d);
+            if name.to_lowercase() == n {
+                return Ok(d);
+            }
+            if name.to_lowercase().contains(&n) {
+                candidates.push(d);
+            }
+        }
+    }
+    candidates.into_iter().next().ok_or_else(|| {
+        anyhow!(
+            "{} device matching \"{needle}\" not found (run `live-audio list`)",
+            if want_input { "input" } else { "output" }
+        )
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Shared state between callbacks and the control side
+// ---------------------------------------------------------------------------
+
+#[derive(Default)]
+struct Shared {
+    recording: AtomicBool,
+    peak_in: AtomicU32,
+    peak_out: AtomicU32,
+    gr_peak: AtomicU32,
+    gr_warm: AtomicU32,
+    gr_lim: AtomicU32,
+    rec_dropped: AtomicU64,
+    underruns: AtomicU64,
+    overruns: AtomicU64,
+    stream_errors: AtomicU64,
+    drift_ratio: AtomicU64,
+}
+
+#[inline]
+fn store_max(a: &AtomicU32, v: f32) {
+    // Bit patterns of non-negative floats sort like the floats themselves.
+    a.fetch_max(v.abs().to_bits(), Ordering::Relaxed);
+}
+
+#[inline]
+fn store_f32(a: &AtomicU32, v: f32) {
+    a.store(v.to_bits(), Ordering::Relaxed);
+}
+
+#[inline]
+fn load_f32(a: &AtomicU32) -> f32 {
+    f32::from_bits(a.load(Ordering::Relaxed))
+}
+
+/// Meter values since the previous call to `Engine::meters`.
+#[derive(Debug, Clone, Copy)]
+pub struct Meters {
+    pub in_peak_db: f32,
+    pub out_peak_db: f32,
+    pub gr_peak_db: f32,
+    pub gr_warm_db: f32,
+    pub gr_limiter_db: f32,
+    pub drift_ppm: f64,
+    pub underruns: u64,
+    pub overruns: u64,
+    pub rec_dropped: u64,
+    pub stream_errors: u64,
+}
+
+// ---------------------------------------------------------------------------
+// Recorder thread
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone)]
+pub struct RecordingPaths {
+    pub raw: PathBuf,
+    pub processed: PathBuf,
+}
+
+enum RecCmd {
+    Start(PathBuf, mpsc::Sender<Result<RecordingPaths>>),
+    Stop(mpsc::Sender<Option<(RecordingPaths, f64)>>),
+    Shutdown,
+}
+
+struct Writers {
+    raw: hound::WavWriter<std::io::BufWriter<std::fs::File>>,
+    processed: hound::WavWriter<std::io::BufWriter<std::fs::File>>,
+    paths: RecordingPaths,
+    frames: u64,
+    last_flush: Instant,
+}
+
+fn open_writers(dir: &Path, sample_rate: u32) -> Result<Writers> {
+    std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
+    let stamp = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S");
+    let paths = RecordingPaths {
+        raw: dir.join(format!("{stamp}_raw.wav")),
+        processed: dir.join(format!("{stamp}_processed.wav")),
+    };
+    // 32-bit float keeps the full quality and can never clip in the file.
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    Ok(Writers {
+        raw: hound::WavWriter::create(&paths.raw, spec)?,
+        processed: hound::WavWriter::create(&paths.processed, spec)?,
+        paths,
+        frames: 0,
+        last_flush: Instant::now(),
+    })
+}
+
+fn recorder_thread(
+    mut cons: impl Consumer<Item = (f32, f32)>,
+    rx: mpsc::Receiver<RecCmd>,
+    shared: Arc<Shared>,
+    sample_rate: u32,
+) {
+    let mut buf = vec![(0.0f32, 0.0f32); 16384];
+    let mut writers: Option<Writers> = None;
+
+    loop {
+        let cmd = rx.recv_timeout(Duration::from_millis(50));
+        drain(&mut cons, &mut buf, &mut writers);
+
+        if let Some(w) = writers.as_mut() {
+            if w.last_flush.elapsed() > Duration::from_secs(1) {
+                // Updates the WAV header, so the file is valid even after a crash.
+                let _ = w.raw.flush();
+                let _ = w.processed.flush();
+                w.last_flush = Instant::now();
+            }
+        }
+
+        match cmd {
+            Ok(RecCmd::Start(dir, reply)) => {
+                if writers.is_some() {
+                    let _ = reply.send(Err(anyhow!("already recording")));
+                    continue;
+                }
+                match open_writers(&dir, sample_rate) {
+                    Ok(w) => {
+                        let paths = w.paths.clone();
+                        writers = Some(w);
+                        shared.recording.store(true, Ordering::Release);
+                        let _ = reply.send(Ok(paths));
+                    }
+                    Err(e) => {
+                        let _ = reply.send(Err(e));
+                    }
+                }
+            }
+            Ok(RecCmd::Stop(reply)) => {
+                let _ = reply.send(finish(&shared, &mut writers, &mut cons, &mut buf, sample_rate));
+            }
+            Ok(RecCmd::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => {
+                finish(&shared, &mut writers, &mut cons, &mut buf, sample_rate);
+                return;
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+    }
+}
+
+fn drain(cons: &mut impl Consumer<Item = (f32, f32)>, buf: &mut [(f32, f32)], w: &mut Option<Writers>) {
+    loop {
+        let n = cons.pop_slice(buf);
+        if n == 0 {
+            break;
+        }
+        if let Some(w) = w.as_mut() {
+            for &(r, p) in &buf[..n] {
+                let _ = w.raw.write_sample(r);
+                let _ = w.processed.write_sample(p);
+            }
+            w.frames += n as u64;
+        }
+    }
+}
+
+fn finish(
+    shared: &Shared,
+    writers: &mut Option<Writers>,
+    cons: &mut impl Consumer<Item = (f32, f32)>,
+    buf: &mut [(f32, f32)],
+    sample_rate: u32,
+) -> Option<(RecordingPaths, f64)> {
+    shared.recording.store(false, Ordering::Release);
+    let w = writers.take()?;
+    // Let a callback that is in progress finish pushing its block.
+    std::thread::sleep(Duration::from_millis(30));
+    let mut opt = Some(w);
+    drain(cons, buf, &mut opt);
+    let w = opt.unwrap();
+    let secs = w.frames as f64 / sample_rate as f64;
+    let paths = w.paths.clone();
+    let _ = w.raw.finalize();
+    let _ = w.processed.finalize();
+    Some((paths, secs))
+}
+
+// ---------------------------------------------------------------------------
+// Engine
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone)]
+pub struct EngineInfo {
+    pub input_name: String,
+    pub input_channel: u16,
+    pub input_channels: u16,
+    pub input_rate: u32,
+    pub output_name: Option<String>,
+    pub output_rate: Option<u32>,
+    pub buffer_frames: Option<u32>,
+    pub est_latency_ms: f32,
+}
+
+pub struct Engine {
+    _input: Stream,
+    _output: Option<Stream>,
+    shared: Arc<Shared>,
+    rec_tx: mpsc::Sender<RecCmd>,
+    rec_thread: Option<JoinHandle<()>>,
+    recording_dir: PathBuf,
+    current: Option<(RecordingPaths, Instant)>,
+    pub info: EngineInfo,
+}
+
+fn err_counter(shared: Arc<Shared>) -> impl FnMut(cpal::Error) + Send + 'static {
+    move |_e| {
+        shared.stream_errors.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+fn stream_config(channels: u16, rate: u32, buffer_frames: u32) -> StreamConfig {
+    StreamConfig {
+        channels,
+        sample_rate: rate,
+        buffer_size: if buffer_frames > 0 { BufferSize::Fixed(buffer_frames) } else { BufferSize::Default },
+    }
+}
+
+impl Engine {
+    pub fn start(cfg: &Config) -> Result<Self> {
+        let dev = &cfg.devices;
+        let in_dev = find_device(&dev.input, true)?;
+        let in_def = in_dev.default_input_config().context("input device has no input config")?;
+        let in_channels = in_def.channels();
+        let in_rate = in_def.sample_rate();
+        if dev.input_channel == 0 || dev.input_channel > in_channels {
+            bail!("input_channel {} is out of range: {} has {in_channels} channels", dev.input_channel, device_name(&in_dev));
+        }
+        let ch = (dev.input_channel - 1) as usize;
+        let nch = in_channels as usize;
+
+        let out_dev = if dev.output.trim().is_empty() { None } else { Some(find_device(&dev.output, false)?) };
+        let (out_rate, out_channels) = match &out_dev {
+            Some(d) => {
+                let c = d.default_output_config().context("output device has no output config")?;
+                (Some(c.sample_rate()), c.channels())
+            }
+            None => (None, 0),
+        };
+
+        let shared = Arc::new(Shared::default());
+        shared.drift_ratio.store(1.0f64.to_bits(), Ordering::Relaxed);
+
+        // Ring buffers. Recording: 10 s of headroom for slow disks.
+        let (mut rec_prod, rec_cons) = HeapRb::<(f32, f32)>::new(in_rate as usize * 10).split();
+        let (mut out_prod, mut out_cons) = HeapRb::<f32>::new(in_rate as usize).split();
+
+        let bf = if dev.buffer_frames > 0 { dev.buffer_frames } else { 512 };
+        let target_fill = (dev.latency_ms * in_rate as f32 / 1000.0) as usize + 2 * bf as usize;
+
+        let mut chain = Chain::new(&cfg.processing, in_rate as f32);
+        let has_output = out_dev.is_some();
+        let sh = shared.clone();
+        let input_cb = move |data: &[f32], _: &cpal::InputCallbackInfo| {
+            let mut pin = 0.0f32;
+            let mut pout = 0.0f32;
+            let rec = sh.recording.load(Ordering::Acquire);
+            let mut dropped = 0u64;
+            for frame in data.chunks_exact(nch) {
+                let x = frame[ch];
+                let y = chain.process(x);
+                pin = pin.max(x.abs());
+                pout = pout.max(y.abs());
+                if has_output {
+                    let _ = out_prod.try_push(y);
+                }
+                if rec && rec_prod.try_push((x, y)).is_err() {
+                    dropped += 1;
+                }
+            }
+            store_max(&sh.peak_in, pin);
+            store_max(&sh.peak_out, pout);
+            let r = chain.reduction();
+            store_f32(&sh.gr_peak, r.peak);
+            store_f32(&sh.gr_warm, r.warm);
+            store_f32(&sh.gr_lim, r.limiter);
+            if dropped > 0 {
+                sh.rec_dropped.fetch_add(dropped, Ordering::Relaxed);
+            }
+        };
+
+        let input_stream = in_dev
+            .build_input_stream::<f32, _, _>(
+                stream_config(in_channels, in_rate, dev.buffer_frames),
+                input_cb,
+                err_counter(shared.clone()),
+                None,
+            )
+            .with_context(|| format!("cannot open input {} (try buffer_frames = 0)", device_name(&in_dev)))?;
+
+        let output_stream = match &out_dev {
+            Some(d) => {
+                let out_rate = out_rate.unwrap();
+                let mut reader = DriftReader::new(in_rate as f64 / out_rate as f64, target_fill, out_rate as f64);
+                let mut mono = vec![0.0f32; 16384];
+                let sh = shared.clone();
+                let och = out_channels as usize;
+                let cb = move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
+                    let frames = data.len() / och;
+                    if mono.len() < frames {
+                        mono.resize(frames, 0.0);
+                    }
+                    let m = &mut mono[..frames];
+                    let (u, o) = (reader.underruns, reader.overruns);
+                    reader.read(&mut out_cons, m);
+                    if reader.underruns != u {
+                        sh.underruns.fetch_add(reader.underruns - u, Ordering::Relaxed);
+                    }
+                    if reader.overruns != o {
+                        sh.overruns.fetch_add(reader.overruns - o, Ordering::Relaxed);
+                    }
+                    sh.drift_ratio.store(reader.current_ratio().to_bits(), Ordering::Relaxed);
+                    for (frame, &s) in data.chunks_exact_mut(och).zip(m.iter()) {
+                        frame.fill(s);
+                    }
+                };
+                let s = d
+                    .build_output_stream::<f32, _, _>(
+                        stream_config(out_channels, out_rate, dev.buffer_frames),
+                        cb,
+                        err_counter(shared.clone()),
+                        None,
+                    )
+                    .with_context(|| format!("cannot open output {}", device_name(d)))?;
+                Some(s)
+            }
+            None => None,
+        };
+
+        let (rec_tx, rec_rx) = mpsc::channel();
+        let sh = shared.clone();
+        let rec_thread = std::thread::Builder::new()
+            .name("recorder".into())
+            .spawn(move || recorder_thread(rec_cons, rec_rx, sh, in_rate))?;
+
+        input_stream.play()?;
+        if let Some(s) = &output_stream {
+            s.play()?;
+        }
+
+        let info = EngineInfo {
+            input_name: device_name(&in_dev),
+            input_channel: dev.input_channel,
+            input_channels: in_channels,
+            input_rate: in_rate,
+            output_name: out_dev.as_ref().map(device_name),
+            output_rate: out_rate,
+            buffer_frames: (dev.buffer_frames > 0).then_some(dev.buffer_frames),
+            est_latency_ms: if has_output { target_fill as f32 * 1000.0 / in_rate as f32 + bf as f32 * 1000.0 / in_rate as f32 } else { 0.0 },
+        };
+
+        Ok(Self {
+            _input: input_stream,
+            _output: output_stream,
+            shared,
+            rec_tx,
+            rec_thread: Some(rec_thread),
+            recording_dir: cfg.recording.directory_path(),
+            current: None,
+            info,
+        })
+    }
+
+    pub fn is_recording(&self) -> bool {
+        self.current.is_some()
+    }
+
+    pub fn recording_elapsed(&self) -> Option<Duration> {
+        self.current.as_ref().map(|(_, t)| t.elapsed())
+    }
+
+    pub fn recording_dir(&self) -> &Path {
+        &self.recording_dir
+    }
+
+    pub fn start_recording(&mut self) -> Result<RecordingPaths> {
+        if self.current.is_some() {
+            bail!("already recording");
+        }
+        let (tx, rx) = mpsc::channel();
+        self.rec_tx.send(RecCmd::Start(self.recording_dir.clone(), tx)).map_err(|_| anyhow!("recorder thread stopped"))?;
+        let paths = rx.recv_timeout(Duration::from_secs(5)).map_err(|_| anyhow!("recorder did not answer"))??;
+        self.current = Some((paths.clone(), Instant::now()));
+        Ok(paths)
+    }
+
+    /// Stops recording and returns the file paths and the recorded length in seconds.
+    pub fn stop_recording(&mut self) -> Result<Option<(RecordingPaths, f64)>> {
+        if self.current.take().is_none() {
+            return Ok(None);
+        }
+        let (tx, rx) = mpsc::channel();
+        self.rec_tx.send(RecCmd::Stop(tx)).map_err(|_| anyhow!("recorder thread stopped"))?;
+        Ok(rx.recv_timeout(Duration::from_secs(10)).map_err(|_| anyhow!("recorder did not answer"))?)
+    }
+
+    pub fn meters(&self) -> Meters {
+        let s = &self.shared;
+        let take = |a: &AtomicU32| lin_to_db(f32::from_bits(a.swap(0, Ordering::Relaxed)));
+        Meters {
+            in_peak_db: take(&s.peak_in),
+            out_peak_db: take(&s.peak_out),
+            gr_peak_db: load_f32(&s.gr_peak),
+            gr_warm_db: load_f32(&s.gr_warm),
+            gr_limiter_db: load_f32(&s.gr_lim),
+            drift_ppm: (f64::from_bits(s.drift_ratio.load(Ordering::Relaxed))
+                * self.info.output_rate.map_or(1.0, |o| o as f64 / self.info.input_rate as f64)
+                - 1.0)
+                * 1e6,
+            underruns: s.underruns.load(Ordering::Relaxed),
+            overruns: s.overruns.load(Ordering::Relaxed),
+            rec_dropped: s.rec_dropped.load(Ordering::Relaxed),
+            stream_errors: s.stream_errors.load(Ordering::Relaxed),
+        }
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        let _ = self.stop_recording();
+        let _ = self.rec_tx.send(RecCmd::Shutdown);
+        if let Some(t) = self.rec_thread.take() {
+            let _ = t.join();
+        }
+    }
+}
