@@ -114,6 +114,10 @@ struct Shared {
     play_raw: AtomicBool,
     /// Play position in input samples.
     play_pos: AtomicU64,
+    /// Loop region of the sample, in input samples. The player reads it on every
+    /// callback, so the trim handles take effect while the sample plays.
+    loop_start: AtomicU64,
+    loop_end: AtomicU64,
 }
 
 #[inline]
@@ -336,6 +340,10 @@ pub struct Engine {
     /// The captured sample (raw voice), at the input sample rate.
     sample: Option<Arc<Vec<f32>>>,
     capture: Vec<f32>,
+    /// Waveform columns of the sample being recorded, one per PEAK_BLOCK samples,
+    /// that the UI has not got yet; the running peak of the unfinished column.
+    live_peaks: Vec<f32>,
+    live_acc: (f32, usize),
     player: Option<Player>,
     recording_dir: PathBuf,
     current: Option<(RecordingPaths, Instant)>,
@@ -416,9 +424,11 @@ impl Engine {
                 let x = frame[ch];
                 let y = chain.process(x);
                 pin = pin.max(x.abs());
-                pout = pout.max(y.abs());
+                // The output meter shows what goes to the output: raw audio in bypass.
+                let o = if bypass { x } else { y };
+                pout = pout.max(o.abs());
                 if has_output {
-                    let _ = out_prod.try_push(if bypass { x } else { y });
+                    let _ = out_prod.try_push(o);
                 }
                 if rec && rec_prod.try_push((x, y)).is_err() {
                     dropped += 1;
@@ -503,6 +513,8 @@ impl Engine {
             sample_cons,
             sample: None,
             capture: Vec::new(),
+            live_peaks: Vec::new(),
+            live_acc: (0.0, 0),
             player: None,
             recording_dir: cfg.recording.directory_path(),
             current: None,
@@ -561,14 +573,18 @@ impl Engine {
             SamplerState::Recording { secs: self.capture.len() as f64 / rate }
         } else if let Some(p) = &self.player {
             let len = self.sample.as_ref().map_or(1, |s| s.len().max(1));
+            let (start, end) = self.trim();
             SamplerState::Playing {
                 secs: len as f64 / rate,
+                start,
+                end,
                 pos: (self.shared.play_pos.load(Ordering::Relaxed) as f64 / len as f64).min(1.0),
                 raw: self.shared.play_raw.load(Ordering::Relaxed),
                 device: p.device.clone(),
             }
         } else if let Some(s) = &self.sample {
-            SamplerState::Ready { secs: s.len() as f64 / rate }
+            let (start, end) = self.trim();
+            SamplerState::Ready { secs: s.len() as f64 / rate, start, end }
         } else {
             SamplerState::Empty
         }
@@ -579,7 +595,40 @@ impl Engine {
         self.stop_play();
         while self.sample_cons.try_pop().is_some() {}
         self.capture = Vec::with_capacity(self.info.input_rate as usize * 20);
+        self.live_peaks.clear();
+        self.live_acc = (0.0, 0);
         self.shared.sampling.store(true, Ordering::Release);
+    }
+
+    pub fn is_sampling(&self) -> bool {
+        self.shared.sampling.load(Ordering::Relaxed)
+    }
+
+    /// Add captured samples to the sample and to the live waveform.
+    fn take_captured(&mut self) {
+        let mut buf = [0.0f32; 4096];
+        loop {
+            let n = self.sample_cons.pop_slice(&mut buf);
+            if n == 0 {
+                break;
+            }
+            self.capture.extend_from_slice(&buf[..n]);
+            for &x in &buf[..n] {
+                let (m, c) = &mut self.live_acc;
+                *m = m.max(x.abs());
+                *c += 1;
+                if *c == PEAK_BLOCK {
+                    self.live_peaks.push(m.min(1.0));
+                    self.live_acc = (0.0, 0);
+                }
+            }
+        }
+    }
+
+    /// Waveform columns recorded since the previous call, one per PEAK_BLOCK input
+    /// samples (10 ms at 48 kHz), 0..1. For drawing the sample while it records.
+    pub fn take_live_peaks(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.live_peaks)
     }
 
     /// Move captured samples from the audio thread into memory. Call often (every
@@ -588,14 +637,7 @@ impl Engine {
         if !self.shared.sampling.load(Ordering::Relaxed) {
             return false;
         }
-        let mut buf = [0.0f32; 4096];
-        loop {
-            let n = self.sample_cons.pop_slice(&mut buf);
-            if n == 0 {
-                break;
-            }
-            self.capture.extend_from_slice(&buf[..n]);
-        }
+        self.take_captured();
         if self.capture.len() >= self.info.input_rate as usize * MAX_SAMPLE_SECS {
             self.stop_sample();
             return true;
@@ -606,21 +648,54 @@ impl Engine {
     /// Stop capturing. Returns the sample length in seconds.
     pub fn stop_sample(&mut self) -> f64 {
         self.shared.sampling.store(false, Ordering::Release);
-        std::thread::sleep(Duration::from_millis(20));
-        let mut buf = [0.0f32; 4096];
-        loop {
-            let n = self.sample_cons.pop_slice(&mut buf);
-            if n == 0 {
-                break;
-            }
-            self.capture.extend_from_slice(&buf[..n]);
-        }
+        // Let a callback that is in progress finish pushing its block.
+        std::thread::sleep(Duration::from_millis(10));
+        self.take_captured();
+        self.live_peaks.clear();
         let mut s = std::mem::take(&mut self.capture);
         s.truncate(self.info.input_rate as usize * MAX_SAMPLE_SECS);
         fade_ends(&mut s, self.info.input_rate as usize / 100);
         let secs = s.len() as f64 / self.info.input_rate as f64;
+        self.shared.loop_start.store(0, Ordering::Relaxed);
+        self.shared.loop_end.store(s.len() as u64, Ordering::Relaxed);
         self.sample = (s.len() > self.info.input_rate as usize / 4).then(|| Arc::new(s));
         secs
+    }
+
+    /// The loop region as fractions of the sample, 0..1.
+    pub fn trim(&self) -> (f64, f64) {
+        let len = self.sample.as_ref().map_or(1, |s| s.len().max(1)) as f64;
+        (
+            self.shared.loop_start.load(Ordering::Relaxed) as f64 / len,
+            self.shared.loop_end.load(Ordering::Relaxed) as f64 / len,
+        )
+    }
+
+    /// Set the loop region from the trim handles, as fractions of the sample.
+    /// The region is at least MIN_LOOP_SECS long. Works while the sample plays.
+    pub fn set_trim(&self, start: f64, end: f64) {
+        let Some(s) = &self.sample else { return };
+        let len = s.len();
+        let min = (self.info.input_rate as f64 * MIN_LOOP_SECS) as usize;
+        let min = min.min(len);
+        let mut a = (start.clamp(0.0, 1.0) * len as f64) as usize;
+        let mut b = (end.clamp(0.0, 1.0) * len as f64) as usize;
+        if b < a {
+            std::mem::swap(&mut a, &mut b);
+        }
+        if b - a < min {
+            b = (a + min).min(len);
+            a = b - min;
+        }
+        // Order matters for the player: it never sees start > end.
+        let sh = &self.shared;
+        if a > sh.loop_end.load(Ordering::Relaxed) as usize {
+            sh.loop_end.store(b as u64, Ordering::Relaxed);
+            sh.loop_start.store(a as u64, Ordering::Relaxed);
+        } else {
+            sh.loop_start.store(a as u64, Ordering::Relaxed);
+            sh.loop_end.store(b as u64, Ordering::Relaxed);
+        }
     }
 
     /// Peak values of the sample for drawing its waveform, 0..1.
@@ -645,9 +720,12 @@ impl Engine {
         let mut chain = Chain::new(&self.processing, in_rate as f32);
         let (settings_tx, mut settings_rx) = HeapRb::<ProcessingSettings>::new(64).split();
         let sh = self.shared.clone();
-        sh.play_pos.store(0, Ordering::Relaxed);
+        let start0 = sh.loop_start.load(Ordering::Relaxed);
+        sh.play_pos.store(start0, Ordering::Relaxed);
         let step = in_rate as f64 / orate as f64;
-        let mut pos = 0.0f64;
+        let mut pos = start0 as f64;
+        // Short fades at the loop points, so a trimmed loop does not click.
+        let fade = (in_rate as f64 * 0.005).max(1.0);
         let cb = move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
             let mut latest = None;
             while let Some(s) = settings_rx.try_pop() {
@@ -658,15 +736,21 @@ impl Engine {
             }
             let raw = sh.play_raw.load(Ordering::Relaxed);
             let len = sample.len();
+            let end = (sh.loop_end.load(Ordering::Relaxed) as usize).clamp(1, len) as f64;
+            let start = (sh.loop_start.load(Ordering::Relaxed) as f64).min(end - 1.0);
+            if pos < start || pos >= end {
+                pos = start;
+            }
             let (mut pin, mut pout) = (0.0f32, 0.0f32);
             for frame in data.chunks_exact_mut(och) {
                 // Linear interpolation covers a monitor running at another rate.
                 let i = pos as usize;
                 let f = (pos - i as f64) as f32;
-                let x = sample[i] * (1.0 - f) + sample[(i + 1) % len] * f;
+                let g = ((pos - start) / fade).min((end - pos) / fade).min(1.0) as f32;
+                let x = (sample[i] * (1.0 - f) + sample[(i + 1).min(len - 1)] * f) * g;
                 pos += step;
-                if pos >= len as f64 {
-                    pos -= len as f64;
+                if pos >= end {
+                    pos = start + (pos - end);
                 }
                 // The chain runs once per input sample; at equal rates this is exact.
                 let y = chain.process(x);
@@ -744,14 +828,18 @@ impl Engine {
 
 /// Longest sample the sampler keeps, in seconds.
 pub const MAX_SAMPLE_SECS: usize = 60;
+/// Shortest loop the trim handles allow, in seconds.
+pub const MIN_LOOP_SECS: f64 = 0.1;
+/// Input samples per live waveform column.
+pub const PEAK_BLOCK: usize = 480;
 
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(tag = "state", rename_all = "lowercase")]
 pub enum SamplerState {
     Empty,
     Recording { secs: f64 },
-    Ready { secs: f64 },
-    Playing { secs: f64, pos: f64, raw: bool, device: String },
+    Ready { secs: f64, start: f64, end: f64 },
+    Playing { secs: f64, start: f64, end: f64, pos: f64, raw: bool, device: String },
 }
 
 struct Player {

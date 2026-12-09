@@ -33,7 +33,18 @@ body.mouse .knob:focus-visible{outline:none}
 .bypass{display:flex;flex-direction:column;align-items:center;gap:8px;background:transparent;border:0;cursor:pointer;min-width:64px;padding:8px;color:inherit}
 .bypass:focus-visible,.btn:focus-visible,#rec:focus-visible{outline:2px solid #f0b75a}
 .key{background:linear-gradient(180deg,#2a2723,#141210);box-shadow:0 3px 0 #050404,inset 0 1px 0 rgba(255,255,255,.1)}
-.key:active,.key.down{transform:translateY(2px);box-shadow:0 1px 0 #050404,inset 0 2px 6px rgba(0,0,0,.7)}
+.key:active,.key.down{box-shadow:0 1px 0 #050404,inset 0 2px 6px rgba(0,0,0,.7)}
+.key:active>*,.key.down>*{transform:translateY(2px)}
+/* Clicks always land on the button itself, never on a label or icon inside it. */
+.btn *,#rec *{pointer-events:none}
+#wbox{position:relative;height:92px;border-radius:4px;background:#140f05;box-shadow:inset 0 2px 10px #000,0 0 0 2px #0b0904;overflow:hidden;touch-action:none}
+.dim{position:absolute;top:0;bottom:0;background:rgba(10,7,2,.72);pointer-events:none;display:none}
+.trim{position:absolute;top:0;bottom:0;width:22px;margin-left:-11px;padding:0;border:0;background:transparent;cursor:ew-resize;display:none;touch-action:none}
+.trim::before{content:'';position:absolute;left:10px;top:0;bottom:0;width:2px;background:#f0b75a}
+.trim::after{content:'';position:absolute;top:0;width:11px;height:16px;background:#f0b75a}
+#hL::after{left:11px;border-radius:0 0 3px 0}
+#hR::after{right:11px;border-radius:0 0 0 3px}
+.trim:focus-visible{outline:2px solid #fff3c4;outline-offset:-2px}
 .key:disabled{opacity:.4;cursor:default}
 .sel{-webkit-appearance:none;appearance:none;min-width:0;height:28px;padding:0 22px 0 8px;border-radius:3px;border:1px solid #4a443c;background:#121110 url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="10" height="6"><path d="M0 0h10L5 6z" fill="%23a59a85"/></svg>') no-repeat right 8px center;color:#e9dfc8;font:500 11px/1 var(--mono);cursor:pointer;text-overflow:ellipsis}
 .sel:focus-visible{outline:2px solid #f0b75a}
@@ -88,16 +99,19 @@ body.mouse .knob:focus-visible{outline:none}
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 <div class="name"><div class="model" style="color:#e7c96a">SP-1</div><div class="lbl" style="margin-top:8px;color:#c9c3a6">AUDITION SAMPLER<br>RECORD · LOOP · TWEAK</div></div>
 <div style="flex:1;display:flex;flex-direction:column;gap:8px;min-width:0">
-<div style="position:relative;height:92px;border-radius:4px;background:#140f05;box-shadow:inset 0 2px 10px #000,0 0 0 2px #0b0904">
+<div id="wbox">
 <canvas id="wave" width="1200" height="184" style="position:absolute;inset:0;width:100%;height:100%" aria-hidden="true"></canvas>
-<div id="playhead" style="position:absolute;top:6px;bottom:6px;width:2px;background:#fff3c4;box-shadow:0 0 8px #f0b75a;display:none"></div>
-<div id="sampHint" class="val" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#a8874a;font-size:12px">Press REC, say a few sentences, press STOP. Then press PLAY and turn the knobs.</div>
+<div class="dim" id="dimL" style="left:0"></div><div class="dim" id="dimR" style="right:0"></div>
+<div id="playhead" style="position:absolute;top:6px;bottom:6px;width:2px;background:#fff3c4;box-shadow:0 0 8px #f0b75a;display:none;pointer-events:none"></div>
+<button class="trim" id="hL" aria-label="Loop start"></button>
+<button class="trim" id="hR" aria-label="Loop end"></button>
+<div id="sampHint" class="val" style="position:absolute;inset:0;box-sizing:border-box;padding:0 48px;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.6;color:#a8874a;font-size:12px;pointer-events:none">Press REC, say a few sentences, press STOP. Then press PLAY and turn the knobs.</div>
 </div>
 <div class="val" id="sampStatus" style="color:#c9c3a6">No sample · up to 60 s · plays to the system output</div>
 </div>
 <div style="display:flex;gap:10px;align-items:center">
 <button class="btn key" id="sRec" style="flex-direction:column;justify-content:center;gap:6px;width:76px;height:72px;padding:0;align-items:center"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="#e2382b"/></svg><span class="lbl">REC</span></button>
-<button class="btn key" id="sPlay" style="flex-direction:column;justify-content:center;gap:6px;width:76px;height:72px;padding:0;align-items:center"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" id="sPlayIcon"><path d="M3 1.5 14 8 3 14.5Z" fill="#7bd35a"/></svg><span class="lbl" id="sPlayTxt">PLAY</span></button>
+<button class="btn key" id="sPlay" style="flex-direction:column;justify-content:center;gap:6px;width:76px;height:72px;padding:0;align-items:center"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" id="sPlayIcon"><path d="M3 1.5 14 8 3 14.5Z" fill="#7bd35a"/></svg><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" id="sStopIcon" style="display:none"><rect x="2" y="2" width="12" height="12" fill="#e9dfc8"/></svg><span class="lbl" id="sPlayTxt">PLAY</span></button>
 <button class="btn key" id="sAB" aria-pressed="false" style="flex-direction:column;justify-content:center;gap:6px;width:96px;height:72px;padding:0;align-items:center"><span class="lbl" style="font-size:11px;color:#a59a85">LISTEN TO</span><span class="lbl" id="sABTxt" style="color:#f0b75a">PROCESSED</span></button>
 </div>
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
@@ -191,7 +205,7 @@ const fmt = (id,v) => { let s=v.toFixed(P[id].d); if(v<0) s='−'+s.slice(1); re
 
 // Settings go to Rust at most once per animation frame.
 let pending = false;
-function changed(){ if(pending) return; pending=true; requestAnimationFrame(()=>{ pending=false; send({t:'set',settings:S}); }); }
+function changed(){ drawCeiling(); if(pending) return; pending=true; requestAnimationFrame(()=>{ pending=false; send({t:'set',settings:S}); }); }
 
 // ---- knobs ----
 const knobs = {};
@@ -206,7 +220,7 @@ document.querySelectorAll('[data-knobs]').forEach(box => {
     knobs[id] = {btn,cap,val};
     const set = n => { put(P[id].path, +denorm(id,clamp(n)).toFixed(4)); drawKnob(id); changed(); };
     let drag = null;
-    btn.addEventListener('pointerdown', e => { document.body.classList.add('mouse'); if(!S) return; e.preventDefault(); btn.focus(); btn.setPointerCapture(e.pointerId); drag={y:e.clientY,n:norm(id,get(P[id].path))}; });
+    btn.addEventListener('pointerdown', e => { document.body.classList.add('mouse'); if(!S) return; e.preventDefault(); btn.focus({preventScroll:true}); btn.setPointerCapture(e.pointerId); drag={y:e.clientY,n:norm(id,get(P[id].path))}; });
     btn.addEventListener('pointermove', e => { if(drag) set(drag.n+(drag.y-e.clientY)/(e.shiftKey?700:180)); });
     btn.addEventListener('pointerup', () => drag=null);
     btn.addEventListener('pointercancel', () => drag=null);
@@ -254,8 +268,32 @@ function vu(el,w,h,face,glow,label,title,red){
   return el.querySelector('.needle');
 }
 const faceM='radial-gradient(ellipse at 50% 120%,#f6e6b8,#e7cf92 70%)', glowM='inset 0 0 0 6px #0f0e0d,inset 0 0 18px rgba(120,70,0,.35)';
+// INPUT and OUTPUT are peak meters in dBFS: 0 is digital full scale, where audio clips.
+// The needle shows the real sample peaks, so a limited output stays at its ceiling.
+const DB_MIN=-30, dbDeg=db=>-45+90*(Math.max(DB_MIN,Math.min(0,db))-DB_MIN)/-DB_MIN;
+const arcPt=(deg,r)=>{ const a=deg*Math.PI/180; return [(100+r*Math.sin(a)).toFixed(1),(130-r*Math.cos(a)).toFixed(1)]; };
+function peakScale(el,ceilMark){
+  const svg=el.querySelector('svg');
+  const marks=[-30,-20,-12,-6,-3,0];
+  const [x1,y1]=arcPt(dbDeg(-3),95), [x2,y2]=arcPt(45,95);
+  let g=`<path d="M32.8 62.8 A95 95 0 0 1 167.2 62.8" fill="none" stroke="#1d1a17" stroke-width="1.2"/><path d="M${x1} ${y1} A95 95 0 0 1 ${x2} ${y2}" fill="none" stroke="#b3261e" stroke-width="5"/>`;
+  marks.forEach(db=>{ const d=dbDeg(db), [a,b]=arcPt(d,95), [c,e]=arcPt(d,101), [tx,ty]=arcPt(d,110), red=db>-3;
+    g+=`<line x1="${a}" y1="${b}" x2="${c}" y2="${e}" stroke="${red?'#b3261e':'#1d1a17'}" stroke-width="1.2"/><text x="${tx}" y="${(+ty+3).toFixed(1)}" font-family="Menlo" font-size="9" text-anchor="middle" fill="${db>=-3?'#b3261e':'#1d1a17'}">${db}</text>`; });
+  g+=`<text x="100" y="80" text-anchor="middle" font-family="Avenir Next Condensed" font-weight="700" font-size="13" fill="#1d1a17">dBFS PEAK</text>`;
+  if(ceilMark) g+=`<path id="ceilMark" d="M0 0" fill="#b3261e"/>`;
+  svg.innerHTML=g;
+}
 const nIn=vu(document.getElementById('vuIn'),220,120,faceM,glowM,'INPUT','VU',1);
 const nOut=vu(document.getElementById('vuOut'),220,120,faceM,glowM,'OUTPUT','VU',1);
+peakScale(document.getElementById('vuIn'),false);
+peakScale(document.getElementById('vuOut'),true);
+// A small red triangle on the OUTPUT scale shows the limiter ceiling.
+function drawCeiling(){
+  const m=document.getElementById('ceilMark'); if(!m||!S) return;
+  if(!S.limiter.enabled){ m.setAttribute('d','M0 0'); return; }
+  const d=dbDeg(S.limiter.ceiling_db), [a,b]=arcPt(d,93), [c,e]=arcPt(d-3,85), [f,h]=arcPt(d+3,85);
+  m.setAttribute('d',`M${a} ${b}L${c} ${e}L${f} ${h}Z`);
+}
 const grBox=document.getElementById('vuGr');
 const nGr=vu(grBox,240,132,'radial-gradient(ellipse at 50% 120%,#fbe9b7,#ecd08c 70%)','inset 0 0 0 6px #2b241b,inset 0 0 22px rgba(200,120,0,.45)','GR 0.0 dB','GAIN REDUCTION',0);
 const grWarmLbl=grBox.querySelector('.lbl');
@@ -286,39 +324,99 @@ document.getElementById('folder').addEventListener('click',()=>send({t:'folder'}
 // ---- sampler ----
 const wave=document.getElementById('wave'), playhead=document.getElementById('playhead'), hint=document.getElementById('sampHint');
 const sRec=document.getElementById('sRec'), sPlay=document.getElementById('sPlay'), sAB=document.getElementById('sAB');
+const wbox=document.getElementById('wbox'), hL=document.getElementById('hL'), hR=document.getElementById('hR');
+const dimL=document.getElementById('dimL'), dimR=document.getElementById('dimR');
 let samp={state:'empty'}, sampRaw=false;
-sRec.addEventListener('click',()=>send({t:'sample_rec'}));
-sPlay.addEventListener('click',()=>send({t:'sample_play'}));
+// After a click the buttons show the new state at once. Until Rust confirms it,
+// a meter tick that still carries the old state does not undo the label.
+let expect=null, expectUntil=0;
+function sampClick(t,on,state){ expect=state; expectUntil=performance.now()+400; drawSampler(Object.assign({},samp,{state})); send({t,on}); }
+sRec.addEventListener('click',()=>{ const on=samp.state!=='recording'; sampClick('sample_rec',on,on?'recording':'ready'); });
+sPlay.addEventListener('click',()=>{ if(samp.state==='empty') return; const on=samp.state!=='playing'; sampClick('sample_play',on,on?'playing':'ready'); });
 sAB.addEventListener('click',()=>{ sampRaw=!sampRaw; send({t:'sample_ab',raw:sampRaw}); drawAB(); });
 function drawAB(){ sAB.setAttribute('aria-pressed',sampRaw); const t=document.getElementById('sABTxt'); t.textContent=sampRaw?'RAW':'PROCESSED'; t.style.color=sampRaw?'#e9dfc8':'#f0b75a'; }
-function drawWave(peaks){
+
+// Waveform of the finished sample, and of the sample while it records.
+let peaks=[], live=[];
+function bars(list,cols,color){
   const g=wave.getContext('2d'), W=wave.width, H=wave.height; g.clearRect(0,0,W,H);
-  hint.style.display=peaks.length?'none':'flex'; if(!peaks.length) return;
-  g.fillStyle='#f0b75a'; const bw=W/peaks.length;
-  peaks.forEach((p,i)=>{ const h=Math.max(2,Math.sqrt(p)*(H-24)); g.fillRect(i*bw,(H-h)/2,Math.max(1,bw-1),h); });
+  hint.style.display='none'; g.fillStyle=color;
+  // Several values per pixel column: draw the highest one.
+  const px=Math.min(W,Math.max(1,Math.floor(cols))), per=cols/px, bw=W/px;
+  for(let c=0;c<px;c++){
+    const i0=Math.floor(c*per), i1=Math.max(i0+1,Math.floor((c+1)*per));
+    if(i0>=list.length) break;
+    let p=0; for(let i=i0;i<i1&&i<list.length;i++) if(list[i]>p) p=list[i];
+    const h=Math.max(2,Math.sqrt(p)*(H-24)); g.fillRect(c*bw,(H-h)/2,Math.max(1,bw-1),h);
+  }
 }
-function liveWave(secs){ // simple growing bar while recording
-  const g=wave.getContext('2d'), W=wave.width, H=wave.height; hint.style.display='none';
-  g.clearRect(0,0,W,H); g.fillStyle='#e2382b'; g.fillRect(0,H/2-3,W*Math.min(1,secs/60),6);
+function drawWave(){
+  if(!peaks.length){ wave.getContext('2d').clearRect(0,0,wave.width,wave.height); hint.style.display='flex'; return; }
+  bars(peaks,peaks.length,'#f0b75a');
 }
+// 100 columns a second. The view holds 10 s at first, then squeezes to fit.
+function drawLive(){ bars(live,Math.max(1000,live.length),'#e2563f'); }
+
+// ---- loop trim handles ----
+let trim={s:0,e:1}, dragging=null, trimPending=false;
+function sendTrim(){ if(trimPending) return; trimPending=true; requestAnimationFrame(()=>{ trimPending=false; send({t:'sample_trim',start:trim.s,end:trim.e}); }); }
+function minGap(){ return samp.secs?Math.min(1,0.1/samp.secs):0.01; }
+function drawTrim(){
+  const show=(samp.state==='ready'||samp.state==='playing')&&peaks.length>0;
+  [hL,hR,dimL,dimR].forEach(e=>e.style.display=show?'block':'none');
+  hL.style.left=(trim.s*100)+'%'; hR.style.left=(trim.e*100)+'%';
+  dimL.style.width=(trim.s*100)+'%'; dimR.style.width=((1-trim.e)*100)+'%';
+  hL.setAttribute('aria-valuetext',(trim.s*(samp.secs||0)).toFixed(2)+' s');
+  hR.setAttribute('aria-valuetext',(trim.e*(samp.secs||0)).toFixed(2)+' s');
+}
+function moveTrim(which,f){
+  const g=minGap();
+  if(which==='s') trim.s=Math.max(0,Math.min(f,trim.e-g)); else trim.e=Math.min(1,Math.max(f,trim.s+g));
+  drawTrim(); sendTrim();
+}
+[[hL,'s'],[hR,'e']].forEach(([h,which])=>{
+  h.addEventListener('pointerdown',e=>{ document.body.classList.add('mouse'); e.preventDefault(); h.focus({preventScroll:true}); h.setPointerCapture(e.pointerId); dragging=which; });
+  h.addEventListener('pointermove',e=>{ if(dragging!==which) return; const r=wbox.getBoundingClientRect(); moveTrim(which,(e.clientX-r.left)/r.width); });
+  h.addEventListener('pointerup',()=>dragging=null);
+  h.addEventListener('pointercancel',()=>dragging=null);
+  h.addEventListener('dblclick',()=>moveTrim(which,which==='s'?0:1));
+  h.addEventListener('keydown',e=>{
+    const st=e.shiftKey?0.002:0.01;
+    if(e.key==='ArrowLeft'||e.key==='ArrowDown'){ e.preventDefault(); moveTrim(which,trim[which]-st); }
+    if(e.key==='ArrowRight'||e.key==='ArrowUp'){ e.preventDefault(); moveTrim(which,trim[which]+st); }
+  });
+});
+
+// Change the page only when a value really changes. Rewriting a button's content
+// on every meter tick can swallow a click that lands between press and release.
+function setText(el,t){ if(el.textContent!==t) el.textContent=t; }
+function setAttr(el,k,v){ v=String(v); if(el.getAttribute(k)!==v) el.setAttribute(k,v); }
 function fmtS(x){ return x.toFixed(1)+' s'; }
+const sRecLbl=sRec.querySelector('.lbl'), sPlayTxt=document.getElementById('sPlayTxt');
+const iconPlay=document.getElementById('sPlayIcon'), iconStop=document.getElementById('sStopIcon');
 function drawSampler(sp){
   samp=sp||{state:'empty'};
-  const st=document.getElementById('sampStatus');
-  sRec.classList.toggle('down',samp.state==='recording');
-  sRec.querySelector('.lbl').textContent=samp.state==='recording'?'STOP':'REC';
-  sRec.setAttribute('aria-label',samp.state==='recording'?'Stop sample recording':'Record a sample');
-  sPlay.disabled=samp.state==='empty';
-  const playing=samp.state==='playing';
+  const st=document.getElementById('sampStatus'), rec=samp.state==='recording', playing=samp.state==='playing';
+  sRec.classList.toggle('down',rec);
+  setText(sRecLbl,rec?'STOP':'REC');
+  setAttr(sRec,'aria-label',rec?'Stop sample recording':'Record a sample');
+  if(sPlay.disabled!==(samp.state==='empty')) sPlay.disabled=samp.state==='empty';
   sPlay.classList.toggle('down',playing);
-  document.getElementById('sPlayTxt').textContent=playing?'STOP':'PLAY';
-  document.getElementById('sPlayIcon').innerHTML=playing?'<rect x="2" y="2" width="12" height="12" fill="#e9dfc8"/>':'<path d="M3 1.5 14 8 3 14.5Z" fill="#7bd35a"/>';
-  playhead.style.display=playing?'block':'none';
-  if(playing) playhead.style.left='calc('+(samp.pos*100).toFixed(2)+'% - 1px)';
-  if(samp.state==='recording'){ liveWave(samp.secs); st.textContent='● Recording sample '+fmtS(samp.secs)+' / 60 s'; st.style.color='#ff6a55'; }
-  else if(playing){ st.textContent='▶ Looping '+fmtS(samp.secs)+' to '+samp.device+(samp.raw?' · RAW':' · PROCESSED'); st.style.color='#e7c96a'; }
-  else if(samp.state==='ready'){ st.textContent='Sample '+fmtS(samp.secs)+' · press PLAY and turn the knobs'; st.style.color='#c9c3a6'; }
-  else { st.textContent='No sample · up to 60 s · plays to the system output'; st.style.color='#c9c3a6'; }
+  setText(sPlayTxt,playing?'STOP':'PLAY');
+  setAttr(sPlay,'aria-label',playing?'Stop playback':'Play the sample in a loop');
+  // SVG elements ignore the hidden attribute, so set display directly.
+  const pd=playing?'none':'', sd=playing?'':'none';
+  if(iconPlay.style.display!==pd){ iconPlay.style.display=pd; iconStop.style.display=sd; }
+  playhead.style.display=playing&&samp.pos!=null?'block':'none';
+  if(playing&&samp.pos!=null) playhead.style.left='calc('+(samp.pos*100).toFixed(2)+'% - 1px)';
+  if(!dragging&&samp.start!=null){ trim.s=samp.start; trim.e=samp.end; }
+  drawTrim();
+  let t, c='#c9c3a6';
+  if(rec){ t='● Recording sample '+fmtS(samp.secs||0)+' / 60 s'; c='#ff6a55'; }
+  else if(playing){ t='▶ Looping '+fmtS((trim.e-trim.s)*samp.secs)+' of '+fmtS(samp.secs)+' to '+samp.device+(samp.raw?' · RAW':' · PROCESSED'); c='#e7c96a'; }
+  else if(samp.state==='ready') t='Sample '+fmtS(samp.secs)+' · drag the handles to trim the loop · press PLAY and turn the knobs';
+  else t='No sample · up to 60 s · plays to the system output';
+  setText(st,t); if(st.style.color!==c) st.style.color=c;
 }
 
 // ---- input device / channel ----
@@ -347,19 +445,24 @@ inCh.addEventListener('change',()=>send({t:'set_input',name:inDev.value,channel:
 window.LA = {
   init(st){
     S=st.settings; proc=!st.bypass; drawProc();
-    Object.keys(P).forEach(drawKnob); drawUnits();
+    Object.keys(P).forEach(drawKnob); drawUnits(); drawCeiling();
     document.getElementById('route').innerHTML=st.route;
     drawDevices(st);
     const err=document.getElementById('err'); err.textContent=st.error||''; err.style.display=st.error?'block':'none';
   },
-  wave(peaks){ drawWave(peaks); },
+  wave(p,start,end){ peaks=p||[]; live=[]; trim={s:start??0,e:end??1}; drawWave(); drawTrim(); },
+  waveLive(p){ if(!live.length&&!p.length) return; live=live.concat(p); drawLive(); },
+  sampler(sp){ expect=null; drawSampler(sp); },
   error(msg){ const err=document.getElementById('err'); err.textContent=msg; err.style.display=msg?'block':'none'; },
   meters(m){
-    drawSampler(m.sampler);
-    B.in=step(B.in,m.in,0.3,0.12); B.out=step(B.out,m.out,0.3,0.12);
+    const sp=m.sampler||{state:'empty'};
+    if(expect&&sp.state!==expect&&performance.now()<expectUntil) drawSampler(Object.assign({},sp,{state:expect}));
+    else { expect=null; drawSampler(sp); }
+    // Peak ballistics: the needle reaches a peak at once and falls back slowly.
+    B.in=step(B.in,m.in,1,0.08); B.out=step(B.out,m.out,1,0.08);
     B.grP=step(B.grP,-m.grP,0.7,0.2); B.grW=step(B.grW,-m.grW,0.4,0.15); B.grL=step(B.grL,-m.grL,0.8,0.2);
-    nIn.style.transform=`rotate(${vuDeg(B.in+18)}deg)`;
-    nOut.style.transform=`rotate(${vuDeg(B.out+18)}deg)`;
+    nIn.style.transform=`rotate(${dbDeg(B.in)}deg)`;
+    nOut.style.transform=`rotate(${dbDeg(B.out)}deg)`;
     nGr.style.transform=`rotate(${vuDeg(-B.grW)}deg)`;
     grWarmLbl.textContent='GR '+B.grW.toFixed(1)+' dB';
     document.getElementById('grPeak').textContent='GR '+B.grP.toFixed(1)+' dB';

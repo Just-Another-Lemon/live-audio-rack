@@ -671,6 +671,27 @@ mod tests {
     }
 
     #[test]
+    fn hot_voice_through_full_chain_stays_under_a_custom_ceiling() {
+        // The settings the rack had when the output meter seemed to pass +3:
+        // saturation and 6 dB of makeup before a -1.87 dBFS limiter.
+        let mut s = ProcessingSettings::default();
+        s.input_gain_db = 12.0;
+        s.warm_compressor.makeup_db = 6.0;
+        s.saturation.drive_db = 2.0;
+        s.limiter.ceiling_db = -1.8712;
+        s.limiter.release_ms = 58.5;
+        let ceiling = db_to_lin(s.limiter.ceiling_db);
+        let mut c = Chain::new(&s, SR);
+        let mut max = 0.0f32;
+        for (i, x) in sine(180.0, 1.0, 2.0).iter().enumerate() {
+            // Bursts up to full scale, like loud speech.
+            let env = if (i / 4800) % 2 == 0 { 1.0 } else { 0.05 };
+            max = max.max(c.process(x * env).abs());
+        }
+        assert!(max <= ceiling + 1e-6, "peak {} dBFS over ceiling", lin_to_db(max));
+    }
+
+    #[test]
     fn live_update_matches_new_chain() {
         let mut s2 = ProcessingSettings::default();
         s2.highpass_hz = 120.0;

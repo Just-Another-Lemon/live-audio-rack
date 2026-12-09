@@ -3,7 +3,7 @@
 
 use live_audio::config::Config;
 use live_audio::dsp::ProcessingSettings;
-use live_audio::engine::{Engine, Meters, SamplerState};
+use live_audio::engine::{Engine, Meters};
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -41,9 +41,13 @@ enum UiMsg {
     Rec,
     Bypass { on: bool },
     Folder,
-    SampleRec,
-    SamplePlay,
+    /// `on` is what the user asked for, not a toggle: a second click on a button
+    /// whose label has not caught up yet does nothing instead of undoing the first.
+    SampleRec { on: bool },
+    SamplePlay { on: bool },
     SampleAb { raw: bool },
+    /// The loop region from the trim handles, as fractions of the sample.
+    SampleTrim { start: f64, end: f64 },
     SetInput { name: String, channel: u16 },
 }
 
@@ -310,7 +314,16 @@ impl App {
     fn send_wave(&self) {
         if let Some(e) = &self.engine {
             let peaks: Vec<f32> = e.sample_waveform(600).iter().map(|p| (p * 1000.0).round() / 1000.0).collect();
-            self.eval(&format!("LA.wave({})", serde_json::json!(peaks)));
+            let (start, end) = e.trim();
+            self.eval(&format!("LA.wave({},{start},{end})", serde_json::json!(peaks)));
+        }
+    }
+
+    /// The sampler state at once, so the buttons answer a click without waiting
+    /// for the next meter tick.
+    fn send_sampler(&self) {
+        if let Some(e) = &self.engine {
+            self.eval(&format!("LA.sampler({})", serde_json::json!(e.sampler_state())));
         }
     }
 
@@ -362,25 +375,29 @@ impl App {
                 }
             }
             UiMsg::Folder => self.open_folder(),
-            UiMsg::SampleRec => {
+            UiMsg::SampleRec { on } => {
                 let Some(e) = &mut self.engine else { return };
-                if matches!(e.sampler_state(), SamplerState::Recording { .. }) {
+                if on == e.is_sampling() {
+                    return;
+                }
+                if on {
+                    e.start_sample();
+                    log("sample recording started");
+                    self.eval("LA.wave([],0,1)");
+                } else {
                     let secs = e.stop_sample();
                     log(format!("sample recorded: {secs:.1} s"));
                     self.send_wave();
-                } else {
-                    e.start_sample();
-                    log("sample recording started");
-                    self.eval("LA.wave([])");
                 }
+                self.send_sampler();
             }
-            UiMsg::SamplePlay => {
+            UiMsg::SamplePlay { on } => {
                 let Some(e) = &mut self.engine else { return };
-                if e.is_playing() {
-                    e.stop_play();
-                    log("sample playback stopped");
-                } else {
-                    let was_recording = matches!(e.sampler_state(), SamplerState::Recording { .. });
+                if on == e.is_playing() {
+                    return;
+                }
+                if on {
+                    let was_recording = e.is_sampling();
                     match e.play() {
                         Ok(()) => {
                             log(format!("sample playback started: {:?}", e.sampler_state()));
@@ -395,6 +412,15 @@ impl App {
                     if was_recording {
                         self.send_wave();
                     }
+                } else {
+                    e.stop_play();
+                    log("sample playback stopped");
+                }
+                self.send_sampler();
+            }
+            UiMsg::SampleTrim { start, end } => {
+                if let Some(e) = &self.engine {
+                    e.set_trim(start, end);
                 }
             }
             UiMsg::SetInput { name, channel } => {
@@ -492,7 +518,14 @@ impl App {
             self.flush_save();
         }
         if let Some(e) = &mut self.engine {
-            if e.pump_sample() {
+            let stopped = e.pump_sample();
+            if !stopped && e.is_sampling() {
+                let peaks: Vec<f32> = e.take_live_peaks().iter().map(|p| (p * 1000.0).round() / 1000.0).collect();
+                if !peaks.is_empty() {
+                    self.eval(&format!("LA.waveLive({})", serde_json::json!(peaks)));
+                }
+            }
+            if stopped {
                 log("sample reached the maximum length");
                 self.send_wave();
             }
