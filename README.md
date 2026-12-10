@@ -96,7 +96,7 @@ A build from source goes to `~/Applications/Live Audio Rack.app`. To update, run
 
 ## The simple view needs only three knobs
 
-The rack window opens in the simple view. It shows MA-1 at the top, VX-1 in the middle and OUT-1 at the bottom. Press **DETAILED VIEW** in VX-1 to see all units, and press **SIMPLE VIEW** to go back. The app remembers the view.
+The rack window opens in the simple view. It shows MA-1 at the top, VX-1 in the middle and OUT-1 at the bottom. Press **DETAILED VIEW** in VX-1 to see all units, and press **SIMPLE VIEW** to go back. The app remembers the view. VX-1 is the case of the other units: in the detailed view its brown case opens downward, and the units drop into it one at a time. If macOS has Reduce motion on, the view changes without the animation.
 
 ### VX-1 Voice Control sets the whole rack with presets and two knobs
 

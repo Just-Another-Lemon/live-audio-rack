@@ -60,6 +60,12 @@ body.mouse .knob:focus-visible{outline:none}
 .tube{width:34px;height:76px;border-radius:16px 16px 6px 6px;border:1px solid rgba(255,220,180,.25)}
 /* Simple view: only MA-1, VX-1 and OUT-1. */
 body.simple .detail{display:none}
+/* VX-1 is the case of the other units: in the detailed view the same brown case grows down
+   and its thin walls frame the units. */
+#vxbox{border-radius:4px;background:#33281e;box-shadow:0 10px 24px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.12),inset 1px 0 0 rgba(255,255,255,.05),inset -1px 0 0 rgba(0,0,0,.3)}
+#vx{position:relative;z-index:2;box-shadow:0 4px 8px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.12)}
+#vxDetail{overflow:hidden}
+#vxWell{position:relative;display:flex;flex-direction:column;gap:12px;margin:0 14px 14px;padding:10px;border-radius:3px;background:#17120e;box-shadow:inset 0 6px 16px rgba(0,0,0,.85),inset 0 0 0 1px rgba(0,0,0,.6),0 1px 0 rgba(255,255,255,.08)}
 .txt{height:28px;padding:0 8px;border-radius:3px;border:1px solid #4a443c;background:#121110;color:#e9dfc8;font:500 11px/1 var(--mono);min-width:0}
 .txt:focus{outline:2px solid #f0b75a;outline-offset:0}
 .sbtn{height:28px;padding:0 10px;border-radius:3px;border:1px solid #4a443c;background:#2a2622;color:#e9dfc8;font:600 11px/1 var(--cond);letter-spacing:.08em;cursor:pointer;white-space:nowrap}
@@ -97,6 +103,7 @@ body.simple .detail{display:none}
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 </section>
 
+<div id="vxbox">
 <section class="unit" id="vx" style="gap:28px;padding:24px 18px;background:linear-gradient(180deg,#4a3b2c,#33281e);color:#f1e6d2">
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 <div class="name"><div class="model" style="color:#f0b75a">VX-1</div><div class="lbl" style="margin-top:8px;color:#d6c6aa">VOICE CONTROL<br>PRESETS · QUICK SETUP</div></div>
@@ -117,6 +124,7 @@ body.simple .detail{display:none}
 <button class="btn lbl" id="viewBtn" style="width:150px;justify-content:center;text-align:center;color:#e9dfc8" aria-pressed="false">DETAILED VIEW</button>
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 </section>
+<div id="vxDetail" class="detail"><div id="vxWell">
 
 <section class="unit detail" style="background:linear-gradient(180deg,#3b4130,#2a2e21);color:#ece6cf">
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
@@ -209,6 +217,8 @@ body.simple .detail{display:none}
 <button class="bypass"><span class="led"></span><span class="lbl"></span></button>
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
 </section>
+</div></div>
+</div>
 
 <section class="unit" style="gap:28px;padding:28px 18px;align-items:center;background:linear-gradient(180deg,#2a2724,#1c1a18)">
 <div class="screws"><div class="screw"></div><div class="screw"></div></div>
@@ -363,7 +373,7 @@ function drawPresets(){
   document.getElementById('presetDirty').style.visibility=dirty&&current?'visible':'hidden';
 }
 function markDirty(){ if(current&&!dirty){ dirty=true; drawPresets(); } }
-function saveUi(){ send({t:'set_ui',mode:document.body.classList.contains('simple')?'simple':'detailed',preset:current}); }
+function saveUi(){ send({t:'set_ui',mode:viewBtn.textContent==='DETAILED VIEW'?'simple':'detailed',preset:current}); }
 function applyPreset(key){
   const ns=presetSettings(key); if(!ns) return;
   S=ns; current=key; dirty=false; applying=true;
@@ -388,13 +398,48 @@ document.getElementById('pDel').addEventListener('click',e=>{
 
 // ---- simple / detailed view ----
 const viewBtn=document.getElementById('viewBtn');
-function setMode(simple){
-  document.body.classList.toggle('simple',simple);
+// Opening and closing use simple physics. Opening: the case floor slides out against friction,
+// then each unit drops out of VX-1 with constant acceleration and bounces on the unit below,
+// losing 72 % of its speed at each hit; the bottom unit falls first, so the stack builds up.
+// Closing: the floor rises and pushes the whole stack back up into VX-1.
+const vxDetail=document.getElementById('vxDetail');
+let viewAnims=[], viewRun=0;
+function stopViewAnims(){ viewAnims.forEach(a=>a.cancel()); viewAnims=[]; }
+function animateView(open, done){
+  stopViewAnims();
+  const run=++viewRun, units=[...vxDetail.querySelectorAll('#vxWell > .unit')];
+  const H=vxDetail.offsetHeight, top=units.map(u=>u.offsetTop);
+  const play=(el,frames,dur,delay=0,easing='linear')=>{
+    const a=el.animate(frames,{duration:dur*1000,delay:delay*1000,fill:'both',easing}); viewAnims.push(a); return a; };
+  const sample=(fn,dur,map,n=90)=>Array.from({length:n+1},(_,j)=>({offset:j/n,...map(fn(j/n*dur))}));
+  // Gravity scales with the case height, so the timing is the same at every window size.
+  const g=9.1*H, e=0.28, vMin=0.15*H;
+  const fall=d=>{ const tf=Math.sqrt(2*d/g); let v=g*tf*e, t0=tf; const seg=[];
+    while(v>vMin){ const tb=2*v/g; seg.push([t0,v,tb]); t0+=tb; v*=e; }
+    return [s=>{ if(s<tf) return -d+0.5*g*s*s;
+      for(const [a,v0,tb] of seg) if(s<a+tb){ const q=s-a; return -(v0*q-0.5*g*q*q); }
+      return 0; }, t0]; };
+  if(open){
+    play(vxDetail,[{height:'0px'},{height:H+'px'}],.42,0,'cubic-bezier(.33,.66,.66,1)');
+    units.forEach((u,i)=>{ const [fn,T]=fall(top[i]+u.offsetHeight+12);
+      play(u,sample(fn,T,y=>({transform:`translateY(${y}px)`})),T,.1+(units.length-1-i)*.07); });
+  }else{
+    const ease='cubic-bezier(.55,0,.35,1)';
+    play(vxDetail,[{height:H+'px'},{height:'0px'}],.5,0,ease);
+    units.forEach(u=>play(u,[{transform:'none'},{transform:`translateY(${-H}px)`}],.5,0,ease));
+  }
+  Promise.all(viewAnims.map(a=>a.finished)).then(()=>{ if(run===viewRun){ done(); stopViewAnims(); } }).catch(()=>{});
+}
+function setMode(simple, animate){
+  const body=document.body, was=body.classList.contains('simple');
   viewBtn.textContent=simple?'DETAILED VIEW':'SIMPLE VIEW';
   viewBtn.setAttribute('aria-pressed',!simple);
-  fit();
+  const still=!animate||simple===was||matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if(still){ viewRun++; stopViewAnims(); body.classList.toggle('simple',simple); fit(); return; }
+  if(simple){ animateView(false,()=>{ body.classList.add('simple'); fit(); }); }
+  else{ stopViewAnims(); body.classList.remove('simple'); fit(); animateView(true,fit); }
 }
-viewBtn.addEventListener('click',()=>{ setMode(!document.body.classList.contains('simple')); saveUi(); });
+viewBtn.addEventListener('click',()=>{ setMode(viewBtn.textContent!=='DETAILED VIEW',true); saveUi(); });
 document.body.classList.add('simple');
 
 function drawUnits(){
