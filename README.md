@@ -1,6 +1,44 @@
-# Live Audio Rack
+<p align="center">
+  <img src="docs/images/icon.png" width="128" height="128" alt="Live Audio Rack app icon: a black studio knob with an amber scale">
+</p>
 
-Live Audio Rack makes your microphone sound like a studio voice in every video call on your Mac. It processes your voice live with a chain of compressors, tube saturation and a limiter. Then it sends the result to a new microphone called **Live Audio Rack**, which you select in Google Meet, Zoom, Teams or any other app. At the same time, it can record both the raw and the processed voice.
+<h1 align="center">Live Audio Rack</h1>
+
+<p align="center">A studio voice in every video call on your Mac.</p>
+
+<p align="center">
+  <a href="https://github.com/Just-Another-Lemon/live-audio-rack/releases/latest"><img src="https://img.shields.io/github/v/release/Just-Another-Lemon/live-audio-rack?label=version&color=f2b84b" alt="Latest version"></a>
+  <img src="https://img.shields.io/badge/macOS-13%20or%20newer-555" alt="macOS 13 or newer">
+  <img src="https://img.shields.io/badge/Apple%20Silicon%20and%20Intel-555" alt="Apple Silicon and Intel">
+  <a href="https://github.com/Just-Another-Lemon/live-audio-rack/releases"><img src="https://img.shields.io/github/downloads/Just-Another-Lemon/live-audio-rack/total?color=555" alt="Downloads"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-PolyForm%20Shield-555" alt="License: PolyForm Shield 1.0.0"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Just-Another-Lemon/live-audio-rack/releases/latest/download/LiveAudioRack.pkg"><b>Download Live Audio Rack for Mac</b></a>
+</p>
+
+<p align="center">
+  <img src="docs/images/rack-simple.png" width="880" alt="The Live Audio Rack window in the simple view: the MA-1 input meter, the VX-1 unit with a preset and the COMPRESSION and WARMTH knobs, and the OUT-1 output meter">
+</p>
+
+## Live Audio Rack is ready in three steps
+
+Live Audio Rack makes your microphone sound like a studio voice in Google Meet, Zoom, Teams and every other call app. It processes your voice live and sends it to a new microphone called **Live Audio Rack**.
+
+Live Audio Rack works only on Mac at the moment. You need macOS 13 Ventura or newer, on Apple Silicon or Intel. The app is free.
+
+1. Download [LiveAudioRack.pkg](https://github.com/Just-Another-Lemon/live-audio-rack/releases/latest/download/LiveAudioRack.pkg).
+2. Open the downloaded file and follow the installer. It asks for your Mac password.
+3. In your call app, select the microphone **Live Audio Rack**.
+
+The sections below explain the install, every control and the settings in detail.
+
+## Live Audio Rack solves the problem of thin and uneven call audio
+
+A good microphone still sounds uneven in a video call. Quiet words get lost, loud words are too loud, and the voice sounds thin. Radio and podcast studios fix this with hardware compressors and limiters. Video call apps do not let you put such processing between your microphone and the call.
+
+Live Audio Rack puts the processing between your microphone and the call. It can also record your raw and your processed voice at the same time:
 
 ```
 Your microphone ─→ Live Audio Rack ─┬─→ "Live Audio Rack" microphone ─→ Meet, Zoom, Teams…
@@ -8,18 +46,14 @@ Your microphone ─→ Live Audio Rack ─┬─→ "Live Audio Rack" microphone
                                     └─→ processed.wav  (your voice as the call heard it)
 ```
 
-The controls look like a rack of vintage studio units. You turn the knobs and hear the change at once.
+The processing chain does these things in order:
 
-## Live Audio Rack solves the problem of thin and uneven call audio
-
-A good microphone still sounds uneven in a video call. Quiet words get lost, loud words are too loud, and the voice sounds thin. Radio and podcast studios fix this with hardware compressors and limiters. Video call apps do not let you put such processing between your microphone and the call.
-
-Live Audio Rack puts the processing there:
-
-1. A fast compressor catches sudden loud peaks.
-2. A slow, smooth compressor makes the level even.
-3. Light tube saturation makes the voice warmer.
-4. A limiter makes sure that the sound never distorts.
+1. A noise gate can turn down the background while you do not speak.
+2. A fast compressor catches sudden loud peaks.
+3. A slow, smooth compressor makes the level even.
+4. Light tube saturation makes the voice warmer.
+5. A gentle equalizer adjusts the tone.
+6. A limiter makes sure that the sound never distorts.
 
 The app has its own audio driver, so you do not need other tools such as BlackHole or Loopback. The delay from your microphone to the call is about 30 ms, which nobody notices.
 
@@ -36,11 +70,11 @@ Live Audio Rack takes its input from any input device that macOS shows in **Syst
 
 You select the device and the input channel in the rack. The app accepts any sample rate, for example 16, 44.1, 48, 96 or 192 kHz, and converts it to the 48 kHz of the "Live Audio Rack" microphone. It also follows the small clock difference between two devices, so the sound stays clean in a long call. The sampler plays to any headphones or speakers.
 
-## Install Live Audio Rack with the installer
+## Install Live Audio Rack with the installer, step by step
 
 The installer is signed by the developer and checked by Apple, so macOS opens it without warnings. It works on Apple Silicon and Intel Macs with macOS 13 Ventura or newer.
 
-1. Download `LiveAudioRack-<version>.pkg` from the [latest release](https://github.com/Just-Another-Lemon/live-audio-rack/releases/latest).
+1. Download [LiveAudioRack.pkg](https://github.com/Just-Another-Lemon/live-audio-rack/releases/latest/download/LiveAudioRack.pkg). Every [release](https://github.com/Just-Another-Lemon/live-audio-rack/releases) also has the same installer with the version in its name, for example `LiveAudioRack-0.5.0.pkg`.
 2. Open the downloaded file and follow the steps. The installer asks for your Mac password, because the audio driver goes into a system folder. Do not install during a call: all Mac audio stops for a few seconds at the end.
 3. Live Audio Rack starts by itself. Allow microphone access when macOS asks.
 4. In the rack window, select your microphone under the **INPUT** meter. If you use an audio interface, also select the channel that your microphone is connected to.
@@ -125,6 +159,10 @@ A preset turns the knobs of the units in the detailed view. You can choose a pre
 
 ## The detailed view has ten units, from your microphone at the top to the call at the bottom
 
+<p align="center">
+  <img src="docs/images/rack-detailed.png" width="880" alt="The Live Audio Rack window in the detailed view: the VX-1 case is open and shows SP-1, PRE-1, GATE-1, PK-76, OPTO-2, TUBE-12, EQ-3 and LIM-1 between MA-1 and OUT-1">
+</p>
+
 The sound goes through the units from top to bottom. MA-1 shows what comes in. OUT-1 shows what goes to the call.
 
 Every knob works the same way:
@@ -186,6 +224,10 @@ The gate comes right after PRE-1, before the compressors. The compressors make q
 | OPEN / CLOSED light | The green light is on while the gate is open. GR shows how many dB the gate turns the sound down now. |
 
 To set the gate, turn it on and be silent. Turn THRESHOLD up until the light goes off. Then speak quietly and check that the light comes on at every word. A gate does not remove a sound that is as loud as your voice, for example a person who speaks near you.
+
+<p align="center">
+  <img src="docs/images/rack-closeup.png" width="880" alt="A close view of the PK-76, OPTO-2 and TUBE-12 units with their knobs, the gain reduction meters and the glowing tubes">
+</p>
 
 ### PK-76 Peak Compressor catches sudden loud sounds
 
@@ -343,7 +385,7 @@ cargo run --release --example driver_loopback      # check the installed driver 
 
 To build an unsigned test installer on your own Mac, run `./scripts/make-pkg.sh`. The script lists the variables that a signed build needs.
 
-Bug reports and pull requests are welcome.
+Bug reports and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
 
 ## License
 

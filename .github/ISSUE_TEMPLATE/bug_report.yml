@@ -1,0 +1,45 @@
+name: Bug report
+description: Tell us about a problem with Live Audio Rack.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thank you for the report. Fill in as much as you can. A log file helps the most.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Tell what you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Live Audio Rack version
+      description: The version is in the name of the installer, for example 0.5.0.
+      placeholder: "0.5.0"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and Mac model
+      placeholder: "macOS 15.2, MacBook Pro M3"
+    validations:
+      required: true
+  - type: input
+    id: devices
+    attributes:
+      label: Microphone or audio interface
+      placeholder: "Focusrite Scarlett 2i2, input 1"
+  - type: input
+    id: app
+    attributes:
+      label: Call app
+      placeholder: "Google Meet in Chrome"
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Paste the end of ~/Library/Logs/LiveAudioRack.log.
+      render: text
